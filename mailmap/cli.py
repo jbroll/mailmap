@@ -13,6 +13,7 @@ from .commands import (
     cleanup_folders,
     clear_cmd,
     copy_email_cmd,
+    correspondents_cmd,
     create_folder_cmd,
     dedup_folders,
     delete_folder_cmd,
@@ -241,6 +242,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         help="Only clear emails from this source folder",
     )
+
+    correspondents_parser = subparsers.add_parser(
+        "correspondents", help="Collect addresses John has written to from the Sent folder"
+    )
+    add_common_args(correspondents_parser)
 
     # reset - Reset database
     reset_parser = subparsers.add_parser("reset", help="Delete database and start fresh")
@@ -493,6 +499,8 @@ def _run_command(args, config: Config, db: Database) -> None:
     elif args.command == "dedup":
         dry_run = getattr(args, "dry_run", False)
         dedup_folders(config, dry_run=dry_run)
+    elif args.command == "correspondents":
+        correspondents_cmd(config, db)
     elif args.command == "embed":
         rebuild = getattr(args, "rebuild", False)
         seed_from_imap = getattr(args, "seed_from_imap", False)

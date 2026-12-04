@@ -1,6 +1,7 @@
 """Command implementations for mailmap CLI."""
 
 from .classify import bulk_classify, run_bulk_classify, transfer_emails
+from .correspondents import correspondents_cmd
 from .daemon import EmailProcessor, run_daemon, run_listener
 from .embed import run_embed_command
 from .imap_ops import (
@@ -33,6 +34,8 @@ __all__ = [
     "bulk_classify",
     "run_bulk_classify",
     "transfer_emails",
+    # correspondents
+    "correspondents_cmd",
     # daemon
     "EmailProcessor",
     "run_daemon",
