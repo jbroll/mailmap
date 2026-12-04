@@ -81,6 +81,12 @@ class ImapClient(ToolImapClient):
 
         return results
 
+    def fetch_header_bytes(self, folder: str, uid: int) -> bytes | None:
+        """Fetch the full header block of one message without setting \\Seen."""
+        self.raw.select_folder(folder, readonly=True)
+        data = self.raw.fetch([uid], ["BODY.PEEK[HEADER]"]).get(uid)
+        return data.get(b"BODY[HEADER]") if data else None
+
     def fetch_all_message_ids(self, folder: str) -> list[str]:
         """Fetch all Message-ID headers from a folder."""
         self.select_folder(folder)
