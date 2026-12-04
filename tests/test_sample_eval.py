@@ -171,6 +171,12 @@ async def test_eval_model_error_is_unanswered(tmp_path, db, capsys):
     assert "| pipeline | all | 1 | 0.00 | - |" in out
 
 
+async def test_eval_reports_model_errors(tmp_path, db, capsys):
+    ctx = make_ctx(provider=FakeProvider(error=True))
+    await run_eval(tmp_path, db, [("1", "Bulk.Events")], {"1": "o@y.org"}, ctx=ctx)
+    assert "Model errors: 1 (first: boom)" in capsys.readouterr().out
+
+
 async def test_eval_low_confidence_model_answers_inbox(tmp_path, db, capsys):
     ctx = make_ctx(provider=FakeProvider("Bulk.Events", confidence=0.1))
     await run_eval(tmp_path, db, [("1", "INBOX")], {"1": "o@y.org"}, ctx=ctx)

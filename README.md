@@ -189,6 +189,8 @@ mailmap sample --total N --out key.csv   # Stratified sample as a CSV to label b
 mailmap eval --key key.csv [--provider ollama|anthropic]   # Per-stage coverage and accuracy against the labels
 ```
 
+`refile --folder INBOX` ignores `enabled` and moves correspondent mail older than `refile_keep_days` (30) out of INBOX into `ECCG.People` or `Personal.People`. Run it with `--dry-run` first.
+
 ### Bulk Classification
 
 ```bash

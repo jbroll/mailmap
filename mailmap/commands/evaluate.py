@@ -21,7 +21,9 @@ STAGES = ["rule", "correspondent", "model", "pipeline"]
 JUNK = "Junk"
 
 
-async def _score_row(ctx, h, subject: str, body: str) -> dict[str, str | None]:
+async def _score_row(
+    ctx, h, subject: str, body: str, errors: list[str]
+) -> dict[str, str | None]:
     answers: dict[str, str | None] = dict.fromkeys(STAGES)
     answers["rule"] = ctx.rules.match(h)
     if h.from_addr in ctx.correspondents and h.from_addr not in ctx.aliases:
@@ -30,8 +32,8 @@ async def _score_row(ctx, h, subject: str, body: str) -> dict[str, str | None]:
         result = await ctx.provider.classify(build_input(h, subject, body), ctx.tree.descriptions)
         filed = result.predicted_folder in ctx.tree.leaves and result.confidence >= ctx.min_confidence
         answers["model"] = result.predicted_folder if filed else KEEP
-    except ModelError:
-        pass
+    except ModelError as e:
+        errors.append(str(e))
     with suppress(ModelError):
         answers["pipeline"] = (await decide(h, subject, body, ctx, mode="daemon")).target
     return answers
@@ -76,6 +78,7 @@ async def eval_cmd(config: Config, db: Database, key: Path, provider: str | None
     scored: list[tuple[str, dict[str, str | None]]] = []
     missing: list[str] = []
     junk_filed = 0
+    model_errors: list[str] = []
     client = ImapClient(config.imap)
     client.connect()
     try:
@@ -88,7 +91,8 @@ async def eval_cmd(config: Config, db: Database, key: Path, provider: str | None
                 missing.append(r["message_id"])
                 continue
             answers = await _score_row(
-                ctx, parse_headers(raw), message.get("subject", ""), message.get("body", "")
+                ctx, parse_headers(raw), message.get("subject", ""), message.get("body", ""),
+                model_errors,
             )
             label = r["label"].strip()
             if label == JUNK:
@@ -100,6 +104,8 @@ async def eval_cmd(config: Config, db: Database, key: Path, provider: str | None
 
     print(_table(scored))
     print(f"\nJunk rows the pipeline would file: {junk_filed}")
+    if model_errors:
+        print(f"Model errors: {len(model_errors)} (first: {model_errors[0]})")
     if invalid:
         print("Invalid labels (skipped): " + ", ".join(
             f"{r['message_id']} ({r['label'].strip()})" for r in invalid))

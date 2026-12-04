@@ -159,7 +159,9 @@ async def test_enabled_outside_tree_exits_1(db, temp_dir, capsys):
 
 
 def test_build_context(db, temp_dir):
-    (temp_dir / "categories.txt").write_text("Bulk.Events: events\n")
+    (temp_dir / "categories.txt").write_text(
+        "Bulk.Events: events\nECCG.People: p\nPersonal.People: q\n"
+    )
     config = Config(
         imap=ImapConfig(host="h", username="u", password="p"),
         database=DatabaseConfig(categories_file=str(temp_dir / "categories.txt")),
@@ -173,7 +175,7 @@ def test_build_context(db, temp_dir):
     assert ctx.aliases == {"john@rkroll.com"}
     assert ctx.correspondents == {"a@b.c"}
     assert ctx.min_confidence == 0.7
-    assert ctx.tree.leaves == {"Bulk.Events"}
+    assert ctx.tree.leaves == {"Bulk.Events", "ECCG.People", "Personal.People"}
     assert ctx.keep_days == config.sorting.refile_keep_days
 
 
@@ -189,3 +191,14 @@ async def test_header_fetch_reconnects_once_then_decides(db, temp_dir):
     rc.assert_called_once()
     assert log_lines(config)[0]["stage"] == "model"
     assert db.get_email("<m1@x>").classification == "Bulk.Events"
+
+
+def test_build_context_requires_people_leaves(db, temp_dir):
+    (temp_dir / "categories.txt").write_text("Bulk.Events: events\nECCG.People: p\n")
+    config = Config(
+        imap=ImapConfig(host="h", username="u", password="p"),
+        database=DatabaseConfig(categories_file=str(temp_dir / "categories.txt")),
+        sorting=SortingConfig(rules_file=str(temp_dir / "none")),
+    )
+    with pytest.raises(ValueError, match="Personal.People"):
+        build_context(config, db)

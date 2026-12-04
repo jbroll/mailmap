@@ -45,5 +45,4 @@ def parse_headers(raw: bytes) -> Headers:
 
 
 def auth_failed(h: Headers) -> bool:
-    tokens = re.split(r"[\s;]+", h.auth_results.lower())
-    return "dmarc=fail" in tokens or "spf=fail" in tokens
+    return bool(re.search(r"(?:^|[\s;])(dmarc|spf)=fail\b", h.auth_results.lower()))

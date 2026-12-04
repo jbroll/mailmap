@@ -1,5 +1,7 @@
 from unittest.mock import MagicMock
 
+import pytest
+
 from mailmap.headers import auth_failed, parse_headers
 from mailmap.imap_client import ImapClient
 
@@ -63,3 +65,8 @@ def test_fetch_header_bytes():
 
 def test_fetch_header_bytes_absent_uid():
     assert _client({}).fetch_header_bytes("INBOX", 7) is None
+
+
+@pytest.mark.parametrize("value", ["mx; spf=fail(sender IP is 1.2.3.4)", "mx; dmarc=fail (p=none)"])
+def test_auth_fail_with_glued_comment(value):
+    assert auth_failed(parse_headers(f"Authentication-Results: {value}\r\n\r\n".encode()))

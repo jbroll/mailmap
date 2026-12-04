@@ -10,57 +10,83 @@ These are the one-time steps that go with `docs/superpowers/specs/2026-12-04-sor
 
 Check: `systemctl show mailmap -p Environment` on `gpu` does not show the key. The daemon log shows no `ANTHROPIC_API_KEY` error once `provider = "anthropic"`.
 
-## 2. Config and data files on `gpu`
+## Running mailmap commands on `gpu`
+
+Run every `mailmap` command from `/var/lib/mailmap` with `/etc/mailmap.env` loaded and the config path given:
+
+```bash
+cd /var/lib/mailmap
+set -a; . /etc/mailmap.env; set +a
+mailmap <command> --config /etc/mailmap/config.toml ...
+```
+
+`rules_file`, `log_file`, `categories_file` and the database path are relative and resolve from that directory. Run elsewhere, `refile` finds no `rules.txt` and moves everything on model answers. Commands below are written as `mailmap <command> ...` and use this form, with `--config /etc/mailmap/config.toml` added after the command name.
+
+## 2. Config on `gpu`
 
 1. In `/etc/mailmap/config.toml`, fill in the following:
    - `[sorting] aliases` with John's own addresses. Leave out `rkroll@rkroll.com`, which is Rachel Roll's address.
    - `sent_folder`, set to the Sent folder name shown by `mailmap folders`.
    - `enabled = []`.
    - The default `[refile.map]` from the spec.
-2. Install the new `categories.txt` (the tree in the spec, one description per leaf) in `/var/lib/mailmap/`.
-3. Draft `rules.txt` from a sender survey: the top sender domains and List-Ids per old folder, read through the read-only mailbox MCP or `mailmap emails`. Cover at least the domains behind about 85% of the volume.
-4. Run `mailmap correspondents`.
+
+Check: `/etc/mailmap/config.toml` exists on `gpu`. The old unit read `./config.toml` from its working directory, and a missing file at the new path makes the new unit crash-loop.
+
+## 3. Deploy in dry-run
+
+1. Deploy. `deploy.conf` runs `daemon --config /etc/mailmap/config.toml --move --dry-run`. The new code is now on `gpu`, and the old daemon, which moved mail with no dry-run, is gone.
+
+Check: `systemctl status mailmap` shows the service running with `--move --dry-run`.
+
+## 4. Data files on `gpu`
+
+1. Install the new `categories.txt` (the tree in the spec, one description per leaf) in `/var/lib/mailmap/`.
+2. Draft `rules.txt` from a sender survey: the top sender domains and List-Ids per old folder, read through the read-only mailbox MCP or `mailmap emails`. Cover at least the domains behind about 85% of the volume.
+3. Run `mailmap correspondents`.
 
 Check: `mailmap correspondents` reports a count greater than 0. The daemon starts without exiting on rules or `enabled` errors.
 
-## 3. Answer key
+## 5. Answer key
 
 1. Run `mailmap sample --total 200 --out key.csv`.
 2. John fills the `label` column with a leaf name, `INBOX` or `Junk`.
 3. Store `key.csv` in `/var/lib/mailmap/`.
 
-## 4. Eval and model choice
+## 6. Eval and model choice
 
 1. Run `mailmap eval --key key.csv --provider ollama` and save the report.
 2. Run `mailmap eval --key key.csv --provider anthropic` and save the report.
 3. Set `[model] provider` to the provider with the higher model-stage accuracy.
 4. Fix rules that the rule stage gets wrong, then run eval again.
 
-Check: rule-stage accuracy is at least 95%. Record both reports in the log.
+Check: rule-stage accuracy is at least 95%. Both reports are in the log. A `Model errors: N` line after the table means some model calls failed, and the model rows are incomplete.
 
-## 5. Dry-run week
+## 7. Dry-run week: review and enable
 
-1. Deploy. `deploy.conf` already runs `daemon --config /etc/mailmap/config.toml --move --dry-run`.
-2. After 7 days, review `decisions.jsonl`.
-3. Add a leaf, or a whole area, to `enabled` once its logged decisions are right.
-4. Remove `--dry-run` from `deploy.conf` and redeploy.
+1. After 7 days, review `decisions.jsonl`.
+2. Add a leaf, or a whole area, to `enabled` once its logged decisions are right.
+3. Remove `--dry-run` from `deploy.conf` and redeploy.
 
 Check: moves show up in the log only for enabled targets.
 
-## 6. Refile old mail
+## 8. Refile old mail
 
 For each old folder in `[refile.map]`, starting with the fixed-target folders:
 1. Run `mailmap refile --folder X --dry-run` and review the log lines.
 2. Run `mailmap refile --folder X`.
 
-Check: X is empty, except for kept or auth-failed messages.
+Check: X is empty, except for kept or auth-failed messages. Handle those in step 10.
 
-## 7. Junk and phishing cleanup (manual, in Thunderbird)
+`refile --folder INBOX` ignores `enabled` and moves correspondent mail older than `refile_keep_days` (30) out of INBOX into `ECCG.People` or `Personal.People`. Run it with `--dry-run` first.
+
+## 9. Junk and phishing cleanup (manual, in Thunderbird)
 
 1. Review the newest 150 messages in Junk. About 19 of them looked wanted in the survey. Move the wanted ones to INBOX or a leaf, and clear their Junk flag.
 2. Find phishing outside Junk, in OnlineServices, Personal and Promotions, including messages flagged NonJunk. Move them to Junk, set the Junk flag, and clear NonJunk.
 
-## 8. Retire old folders
+## 10. Retire old folders
+
+Refile leaves kept and auth-failed messages in the old folder. For each leftover, open it in Thunderbird and move it by hand: to INBOX if it needs action, otherwise to the right leaf or to Junk.
 
 Delete each old folder once `mailmap emails --folder X` shows it empty.
 

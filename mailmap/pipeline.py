@@ -12,6 +12,7 @@ from .rules import RuleSet
 from .tree import Tree
 
 KEEP = "INBOX"
+PEOPLE_LEAVES = ("ECCG.People", "Personal.People")
 
 
 @dataclass
@@ -41,6 +42,9 @@ def build_context(config: Config, db: Database) -> Context:
     """Raises ValueError for a bad `enabled` list or provider, RulesError for a bad rules file."""
     tree = Tree.from_categories(Path(config.database.categories_file))
     tree.validate_enabled(config.sorting.enabled)
+    for leaf in PEOPLE_LEAVES:
+        if leaf not in tree.leaves:
+            raise ValueError(f"Category tree is missing the required leaf: {leaf}")
     rules = RuleSet.load(Path(config.sorting.rules_file), tree.leaves | {KEEP})
     return Context(
         tree=tree,
