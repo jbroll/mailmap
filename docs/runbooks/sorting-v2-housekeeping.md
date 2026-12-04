@@ -1,6 +1,6 @@
 # Sorting v2 housekeeping
 
-These are the one-time steps that go with `docs/superpowers/specs/2026-12-04-sorting-v2-design.md`. Run them in order. Record each value used, and each check result, in the log at the end.
+These are the one-time steps that move the mailbox to the sorting v2 folder tree described in `README.md`. Run them in order. Record each value used, and each check result, in the log at the end.
 
 ## 1. Anthropic API key
 
@@ -28,21 +28,22 @@ mailmap <command> --config /etc/mailmap/config.toml ...
    - `[sorting] aliases` with John's own addresses. Leave out `rkroll@rkroll.com`, which is Rachel Roll's address.
    - `sent_folder`, set to the Sent folder name shown by `mailmap folders`.
    - `enabled = []`.
-   - The default `[refile.map]` from the spec.
+   - The `[refile.map]` block from `config.example.toml`.
 
 Check: `/etc/mailmap/config.toml` exists on `gpu`. The old unit read `./config.toml` from its working directory, and a missing file at the new path makes the new unit crash-loop.
 
 ## 3. Deploy in dry-run
 
-1. Deploy. `deploy.conf` runs `daemon --config /etc/mailmap/config.toml --move --dry-run`. The new code is now on `gpu`, and the old daemon, which moved mail with no dry-run, is gone.
+1. Stop the old daemon: `sudo systemctl stop mailmap`. It moves mail with no dry-run, so it must not see the new folder names.
+2. Install the repo's `categories.txt` (23 leaves, one description each) in `/var/lib/mailmap/`. The new daemon exits at startup unless `ECCG.People` and `Personal.People` are leaves.
+3. Deploy. `deploy.conf` runs `daemon --config /etc/mailmap/config.toml --move --dry-run`.
 
 Check: `systemctl status mailmap` shows the service running with `--move --dry-run`.
 
 ## 4. Data files on `gpu`
 
-1. Install the new `categories.txt` (the tree in the spec, one description per leaf) in `/var/lib/mailmap/`.
-2. Draft `rules.txt` from a sender survey: the top sender domains and List-Ids per old folder, read through the read-only mailbox MCP or `mailmap emails`. Cover at least the domains behind about 85% of the volume.
-3. Run `mailmap correspondents`.
+1. Draft `rules.txt` from a sender survey: the top sender domains and List-Ids per old folder, read through the read-only mailbox MCP or `mailmap emails`. Cover at least the domains behind about 85% of the volume.
+2. Run `mailmap correspondents`.
 
 Check: `mailmap correspondents` reports a count greater than 0. The daemon starts without exiting on rules or `enabled` errors.
 
