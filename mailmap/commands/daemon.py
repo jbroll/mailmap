@@ -4,30 +4,44 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from datetime import datetime
+from pathlib import Path
 
-from ..categories import get_category_descriptions, load_categories
-from ..classifier import HybridClassifier
 from ..config import Config
+from ..correspondents import scan_sent
 from ..database import Database, Email
-from ..embedding import EmbeddingClient
+from ..decision_log import append_decision
+from ..folders import ensure_folder_path, server_delimiter
+from ..headers import parse_headers
 from ..imap_client import ImapClient, ImapListener
-from ..llm import OllamaClient
+from ..pipeline import KEEP, Context, Decision, build_context, decide
+from ..providers import ModelError
+from ..rules import RulesError
 
 logger = logging.getLogger("mailmap")
 
 
 class EmailProcessor:
-    """Process incoming emails through the classification pipeline."""
+    """Process incoming emails through the decision pipeline."""
 
-    # Reconnection settings for move operations
     MAX_MOVE_RETRIES = 3
     RETRY_DELAY = 5  # seconds
 
-    def __init__(self, config: Config, db: Database, *, move: bool = False):
+    def __init__(
+        self,
+        config: Config,
+        db: Database,
+        *,
+        move: bool = False,
+        dry_run: bool = False,
+        ctx: Context | None = None,
+    ):
         self.config = config
         self.db = db
         self.move = move
+        self.dry_run = dry_run
+        self.ctx = ctx
         self._queue: asyncio.Queue[dict] = asyncio.Queue()
         self._client: ImapClient | None = None
 
@@ -45,14 +59,14 @@ class EmailProcessor:
             self._client = None
         return self._get_client()
 
-    def _move_to_folder(self, message: dict, folder: str) -> bool:
-        """Move an email to the destination folder with retry on failure."""
+    async def _move_to_folder(self, message: dict, category: str) -> bool:
+        """Move an email to the category's folder with retry on failure."""
         last_error = None
 
         for attempt in range(self.MAX_MOVE_RETRIES):
             try:
                 client = self._get_client()
-                client.ensure_folder(folder)
+                folder = ensure_folder_path(client, category, server_delimiter(client))
                 client.move_email(message["uid"], message["folder"], folder)
                 logger.info(f"Moved to '{folder}'")
                 return True
@@ -61,8 +75,7 @@ class EmailProcessor:
                 logger.warning(f"Move failed (attempt {attempt + 1}/{self.MAX_MOVE_RETRIES}): {e}")
                 if attempt < self.MAX_MOVE_RETRIES - 1:
                     logger.info(f"Reconnecting and retrying in {self.RETRY_DELAY}s...")
-                    import time
-                    time.sleep(self.RETRY_DELAY)
+                    await asyncio.sleep(self.RETRY_DELAY)
                     self._reconnect_client()
 
         logger.error(f"Failed to move message after {self.MAX_MOVE_RETRIES} attempts: {last_error}")
@@ -83,60 +96,77 @@ class EmailProcessor:
             finally:
                 self._queue.task_done()
 
-    async def _process_email(self, message: dict) -> None:
-        """Process a single email through classification."""
-        subject = message.get("subject", "")
-        from_addr = message.get("from", "")
-        body = message.get("body", "")
-        attachments = message.get("attachments") or None
+    def _log(self, message: dict, d: Decision, action: str) -> None:
+        append_decision(
+            Path(self.config.sorting.log_file),
+            mode="daemon", folder=message["folder"], uid=message["uid"],
+            message_id=message["message_id"], from_addr=message.get("from", ""),
+            subject=message.get("subject", ""), stage=d.stage, target=d.target,
+            score=d.score, action=action,
+        )
 
+    async def _process_email(self, message: dict) -> None:
+        """Decide, record and (when enabled) move a single email."""
+        if self.ctx is None:
+            self.ctx = build_context(self.config, self.db)
+        subject = message.get("subject", "")
         logger.info(f"Processing email: {subject[:50]}...")
 
-        email_record = Email(
-            message_id=message["message_id"],
-            folder_id=message["folder"],
-            subject=subject,
-            from_addr=from_addr,
-            mbox_path="",  # IMAP emails don't have mbox_path
-            processed_at=datetime.now(),
+        self.db.insert_email(
+            Email(
+                message_id=message["message_id"],
+                folder_id=message["folder"],
+                subject=subject,
+                from_addr=message.get("from", ""),
+                mbox_path="",
+                processed_at=datetime.now(),
+            )
         )
-        self.db.insert_email(email_record)
 
-        categories = load_categories(self.config.database.categories_file)
-        folder_descriptions = get_category_descriptions(categories)
-        if not folder_descriptions:
-            logger.warning("No categories available, skipping classification")
+        try:
+            raw = self._get_client().fetch_header_bytes(message["folder"], message["uid"])
+            if not raw:
+                raise OSError("empty header fetch")
+        except Exception as e:
+            logger.error(f"Header fetch failed for {message['message_id']}: {e}")
+            self.db.set_decision(message["message_id"], None, None, "auth")
+            self._log(message, Decision("auth", KEEP), "failed")
             return
 
-        async with OllamaClient(self.config.ollama) as llm, \
-                EmbeddingClient(self.config.ollama) as embedder:
-            classifier = HybridClassifier(self.config, self.db, llm, embedder)
-            classification = await classifier.classify(
-                {
-                    "subject": subject,
-                    "from": from_addr,
-                    "body": body,
-                    "attachments": attachments,
-                    "message_id": message["message_id"],
-                },
-                folder_descriptions=folder_descriptions,
+        try:
+            d = await decide(
+                parse_headers(raw), subject, message.get("body", ""), self.ctx,
+                mode="daemon", source_folder=message["folder"],
             )
+        except ModelError as e:
+            logger.error(f"Model call failed for {message['message_id']}: {e}")
+            self.db.set_decision(message["message_id"], None, None, "model")
+            self._log(message, Decision("model", KEEP), "failed")
+            return
 
-        self.db.update_classification(
-            message["message_id"], classification.predicted_folder, classification.confidence
-        )
-        logger.info(
-            f"Classified as '{classification.predicted_folder}' (confidence: {classification.confidence:.2f})"
-        )
+        self.db.set_decision(message["message_id"], d.target, d.score, d.stage)
+        logger.info(f"Decided '{d.target}' at stage {d.stage}")
 
-        # Move to destination folder if enabled
-        if self.move and self._move_to_folder(message, classification.predicted_folder):
-            self.db.mark_as_transferred(message["message_id"])
+        if d.is_keep:
+            action = "kept"
+        elif self.move and not self.dry_run and self.ctx.tree.is_enabled(
+            d.target, self.config.sorting.enabled
+        ):
+            if await self._move_to_folder(message, d.target):
+                self.db.mark_as_transferred(message["message_id"])
+                action = "moved"
+            else:
+                action = "failed"
+        else:
+            action = "logged"
+        self._log(message, d, action)
 
 
-async def run_listener(config: Config, db: Database, *, move: bool = False) -> None:
+async def run_listener(
+    config: Config, db: Database, ctx: Context, *, move: bool = False, dry_run: bool = False
+) -> None:
     """Run the IMAP listener and email processor."""
-    processor = EmailProcessor(config, db, move=move)
+    processor = EmailProcessor(config, db, move=move, dry_run=dry_run, ctx=ctx)
     loop = asyncio.get_event_loop()
 
     processor_task = asyncio.create_task(processor.process_loop())
@@ -156,13 +186,15 @@ async def run_listener(config: Config, db: Database, *, move: bool = False) -> N
         processor_task.cancel()
 
 
-async def process_existing_emails(config: Config, db: Database, *, move: bool = False) -> int:
+async def process_existing_emails(
+    config: Config, db: Database, ctx: Context, *, move: bool = False, dry_run: bool = False
+) -> int:
     """Process existing unclassified emails in monitored folders.
 
     Returns the number of emails processed.
     """
     client = ImapClient(config.imap)
-    processor = EmailProcessor(config, db, move=move)
+    processor = EmailProcessor(config, db, move=move, dry_run=dry_run, ctx=ctx)
     processed = 0
 
     try:
@@ -195,7 +227,29 @@ async def process_existing_emails(config: Config, db: Database, *, move: bool = 
     return processed
 
 
-async def run_daemon(config: Config, db: Database, *, process_existing: bool = False, move: bool = False) -> None:
+async def refresh_correspondents(config: Config, db: Database, ctx: Context) -> None:
+    """Scan the Sent folder now and every correspondent_refresh_hours."""
+    while True:
+        client = ImapClient(config.imap)
+        try:
+            client.connect()
+            scan_sent(client, db, config.sorting.sent_folder, ctx.aliases)
+            ctx.correspondents |= db.get_correspondents()
+        except Exception as e:
+            logger.error(f"Correspondent scan failed: {e}")
+        finally:
+            client.disconnect()
+        await asyncio.sleep(config.sorting.correspondent_refresh_hours * 3600)
+
+
+async def run_daemon(
+    config: Config,
+    db: Database,
+    *,
+    process_existing: bool = False,
+    move: bool = False,
+    dry_run: bool = False,
+) -> None:
     """Run the full mailmap daemon."""
     from ..websocket_server import run_websocket_server
 
@@ -203,23 +257,25 @@ async def run_daemon(config: Config, db: Database, *, process_existing: bool = F
     db.init_schema()
 
     try:
-        # Process existing emails if requested (before starting listener)
-        if process_existing:
-            await process_existing_emails(config, db, move=move)
+        try:
+            ctx = build_context(config, db)
+        except (RulesError, ValueError) as e:
+            print(e, file=sys.stderr)
+            raise SystemExit(1) from e
 
-        # Build list of services to run
+        if process_existing:
+            await process_existing_emails(config, db, ctx, move=move, dry_run=dry_run)
+
         tasks = []
 
-        # IMAP listener
         logger.info("Starting email listener...")
-        tasks.append(run_listener(config, db, move=move))
+        tasks.append(run_listener(config, db, ctx, move=move, dry_run=dry_run))
+        tasks.append(refresh_correspondents(config, db, ctx))
 
-        # WebSocket server (if enabled)
         if config.websocket.enabled:
             logger.info("Starting WebSocket server...")
             tasks.append(run_websocket_server(config.websocket, db, config.database.categories_file))
 
-        # Run all services concurrently
         await asyncio.gather(*tasks)
     finally:
         db.close()

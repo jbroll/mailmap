@@ -21,5 +21,6 @@ def append_decision(
         "score": score,
         "action": action,
     }
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(line) + "\n")

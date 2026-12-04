@@ -114,7 +114,8 @@ class TestEmailProcessorReconnection:
             assert result == new_client
             assert processor._client == new_client
 
-    def test_move_to_folder_retries_on_failure(self, config):
+    @pytest.mark.asyncio
+    async def test_move_to_folder_retries_on_failure(self, config):
         """Test that _move_to_folder retries on connection failure."""
         db = MagicMock()
         processor = EmailProcessor(config, db, move=True)
@@ -128,18 +129,20 @@ class TestEmailProcessorReconnection:
                 raise ConnectionError("Connection lost")
 
         mock_client = MagicMock()
+        mock_client.raw.list_folders.return_value = [((), b".", "")]
         mock_client.move_email = mock_move_email
 
         with (
             patch.object(processor, '_get_client', return_value=mock_client),
             patch.object(processor, '_reconnect_client', return_value=mock_client),
-            patch('time.sleep'),
+            patch('asyncio.sleep', new_callable=AsyncMock),
         ):
-            processor._move_to_folder(message, "Archive")
+            await processor._move_to_folder(message, "Archive")
 
         assert len(attempts) == 3
 
-    def test_move_to_folder_gives_up_after_max_retries(self, config):
+    @pytest.mark.asyncio
+    async def test_move_to_folder_gives_up_after_max_retries(self, config):
         """Test that _move_to_folder gives up after MAX_MOVE_RETRIES."""
         db = MagicMock()
         processor = EmailProcessor(config, db, move=True)
@@ -147,27 +150,30 @@ class TestEmailProcessorReconnection:
         message = {"uid": 123, "folder": "INBOX"}
 
         mock_client = MagicMock()
+        mock_client.raw.list_folders.return_value = [((), b".", "")]
         mock_client.move_email.side_effect = ConnectionError("Connection lost")
 
         with (
             patch.object(processor, '_get_client', return_value=mock_client),
             patch.object(processor, '_reconnect_client', return_value=mock_client),
-            patch('time.sleep'),
+            patch('asyncio.sleep', new_callable=AsyncMock),
         ):
-            processor._move_to_folder(message, "Archive")
+            await processor._move_to_folder(message, "Archive")
 
         assert mock_client.move_email.call_count == processor.MAX_MOVE_RETRIES
 
-    def test_move_to_folder_succeeds_first_try(self, config):
+    @pytest.mark.asyncio
+    async def test_move_to_folder_succeeds_first_try(self, config):
         """Test that _move_to_folder works on first try."""
         db = MagicMock()
         processor = EmailProcessor(config, db, move=True)
 
         message = {"uid": 123, "folder": "INBOX"}
         mock_client = MagicMock()
+        mock_client.raw.list_folders.return_value = [((), b".", "")]
 
         with patch.object(processor, '_get_client', return_value=mock_client):
-            processor._move_to_folder(message, "Archive")
+            await processor._move_to_folder(message, "Archive.Sub")
 
-        mock_client.ensure_folder.assert_called_once_with("Archive")
-        mock_client.move_email.assert_called_once_with(123, "INBOX", "Archive")
+        mock_client.folder_exists.assert_any_call("Archive.Sub")
+        mock_client.move_email.assert_called_once_with(123, "INBOX", "Archive.Sub")

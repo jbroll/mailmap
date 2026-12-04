@@ -2,9 +2,12 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
+from .config import Config
+from .database import Database
 from .headers import Headers, auth_failed
-from .providers import Provider, build_input
+from .providers import Provider, build_input, make_provider
 from .rules import RuleSet
 from .tree import Tree
 
@@ -32,6 +35,23 @@ class Context:
     keep_days: int
     min_confidence: float
     provider: Provider
+
+
+def build_context(config: Config, db: Database) -> Context:
+    """Raises ValueError for a bad `enabled` list or provider, RulesError for a bad rules file."""
+    tree = Tree.from_categories(Path(config.database.categories_file))
+    tree.validate_enabled(config.sorting.enabled)
+    rules = RuleSet.load(Path(config.sorting.rules_file), tree.leaves | {KEEP})
+    return Context(
+        tree=tree,
+        rules=rules,
+        correspondents=db.get_correspondents(),
+        aliases={a.lower() for a in config.sorting.aliases},
+        refile_map=config.refile_map,
+        keep_days=config.sorting.refile_keep_days,
+        min_confidence=config.model.min_confidence,
+        provider=make_provider(config),
+    )
 
 
 def _people_target(h: Headers, ctx: Context, now: datetime) -> str:

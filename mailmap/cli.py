@@ -153,6 +153,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Move classified emails to their destination IMAP folders",
     )
+    daemon_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Log decisions without moving anything (overrides --move)",
+    )
 
     # learn - Learn categories from existing folders (saves to categories.txt)
     learn_parser = subparsers.add_parser("learn", help="Learn categories from existing Thunderbird folders")
@@ -466,7 +471,10 @@ def _run_command(args, config: Config, db: Database) -> None:
     elif args.command == "daemon":
         process_existing = getattr(args, "process_existing", False)
         move_emails = getattr(args, "move", False)
-        asyncio.run(run_daemon(config, db, process_existing=process_existing, move=move_emails))
+        dry_run = getattr(args, "dry_run", False)
+        asyncio.run(run_daemon(
+            config, db, process_existing=process_existing, move=move_emails, dry_run=dry_run
+        ))
     elif args.command == "folders":
         source_type = getattr(args, "source_type", "imap")
         asyncio.run(list_folders_cmd(config, source_type))
