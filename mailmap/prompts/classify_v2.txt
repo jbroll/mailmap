@@ -1,0 +1,17 @@
+You sort John's email. Pick the one choice below that best fits the email.
+
+Choices:
+{choices_text}
+
+Use INBOX for a person writing to John or mail John must act on. Use a folder
+only when its description fits the reason the email was sent.
+
+Set confidence to the probability that your choice is right (0.0 to 1.0).
+Respond with only a JSON object:
+{{"predicted_folder": "ChoiceName", "confidence": 0.0}}
+
+From: {from_addr}
+To: {to}
+List-Id: {list_id}
+Subject: {subject}
+Body: {body}
