@@ -3,7 +3,7 @@
 import logging
 import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from imap_tool.connection import ImapConfig as ToolImapConfig
@@ -212,6 +212,11 @@ class Config:
     refile_map: dict[str, str] = field(default_factory=lambda: DEFAULT_REFILE_MAP.copy())
 
 
+def _known(cls: type, data: dict) -> dict:
+    names = {f.name for f in fields(cls)}
+    return {k: v for k, v in data.items() if k in names}
+
+
 def load_config(path: str | Path) -> Config:
     """Load configuration from a TOML file."""
     path = Path(path)
@@ -278,10 +283,10 @@ def load_config(path: str | Path) -> Config:
     )
 
     sorting_data = data.get("sorting", {})
-    sorting_config = SortingConfig(**sorting_data)
+    sorting_config = SortingConfig(**_known(SortingConfig, sorting_data))
 
     model_data = data.get("model", {})
-    model_config = ModelConfig(**model_data)
+    model_config = ModelConfig(**_known(ModelConfig, model_data))
 
     refile_map = data.get("refile", {}).get("map", DEFAULT_REFILE_MAP.copy())
 

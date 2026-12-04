@@ -99,3 +99,10 @@ def test_load_config_refile_map_override(tmp_path):
     p = tmp_path / "c.toml"
     p.write_text('[imap]\nhost = "h"\n[refile.map]\nFoo = "Bulk.Events"\n')
     assert load_config(p).refile_map == {"Foo": "Bulk.Events"}
+
+
+def test_load_config_ignores_unknown_sorting_and_model_keys(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('[imap]\nhost = "h"\n[sorting]\nbogus = 1\nenabled = ["a"]\n[model]\nbogus = 2\n')
+    c = load_config(p)
+    assert c.sorting.enabled == ["a"] and c.model.provider == "ollama"
