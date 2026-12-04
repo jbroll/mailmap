@@ -85,6 +85,23 @@ def test_sample_csv_columns(tmp_path):
     assert {r[1] for r in rows[1:]} == {"INBOX", "Events"}
 
 
+def test_sample_snippet_is_text(tmp_path):
+    client = MagicMock()
+    client.list_folders.return_value = ["INBOX"]
+    client.fetch_uids.side_effect = lambda f: [1]
+    client.fetch_email.side_effect = lambda uid, f: {
+        "message_id": "<m@x>", "subject": "s",
+        "body": '<html><head><meta http-equiv="Content-Type"></head><body><p>Pool opens Friday</p></body></html>',
+    }
+    client.fetch_header_bytes.return_value = raw("a@b.c")
+    out = tmp_path / "key.csv"
+    with patch("mailmap.commands.sample.ImapClient", return_value=client):
+        sample_cmd(make_config(tmp_path), 10, out, seed=1)
+    with open(out) as f:
+        snippet = list(csv.DictReader(f))[0]["snippet"]
+    assert "Pool opens Friday" in snippet and "<" not in snippet
+
+
 @pytest.fixture
 def db(tmp_path):
     d = Database(tmp_path / "t.db")

@@ -7,6 +7,7 @@ import random
 from pathlib import Path
 
 from ..config import Config
+from ..content import clean_email_content
 from ..headers import parse_headers
 from ..imap_client import ImapClient
 
@@ -41,7 +42,8 @@ def sample_cmd(config: Config, total: int, out: Path, seed: int | None = None) -
                     "date": message.get("date", ""), "from": message.get("from", ""),
                     "to": message.get("to", ""), "list_id": parse_headers(raw).list_id,
                     "subject": message.get("subject", ""),
-                    "snippet": (message.get("body") or "")[:200], "label": "",
+                    "snippet": clean_email_content(message.get("body") or "")[:200],
+                    "label": "",
                 })
     finally:
         client.disconnect()
