@@ -11,6 +11,7 @@ from mailmap.config import Config, ImapConfig, ModelConfig, OllamaConfig
 from mailmap.headers import Headers
 from mailmap.llm import OllamaClient
 from mailmap.providers import (
+    _SCHEMA,
     AnthropicProvider,
     ModelError,
     ModelInput,
@@ -121,8 +122,14 @@ async def test_ollama_uses_same_prompt():
     gen = AsyncMock(return_value='{"predicted_folder": "inbox", "confidence": 0.7}')
     with patch.object(OllamaClient, "_generate", gen):
         r = await OllamaProvider(OllamaConfig()).classify(INP, DESC)
-    gen.assert_awaited_once_with(render_prompt(INP, DESC))
+    gen.assert_awaited_once_with(render_prompt(INP, DESC), think=False, format=_SCHEMA)
     assert r.predicted_folder == "INBOX" and r.confidence == 0.7
+
+
+async def test_ollama_timeout_names_the_error():
+    gen = AsyncMock(side_effect=httpx.ReadTimeout(""))
+    with patch.object(OllamaClient, "_generate", gen), pytest.raises(ModelError, match="ReadTimeout"):
+        await OllamaProvider(OllamaConfig()).classify(INP, DESC)
 
 
 async def test_ollama_unparseable_gives_empty():

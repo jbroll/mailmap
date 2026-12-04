@@ -87,10 +87,11 @@ class OllamaProvider:
         prompt = render_prompt(inp, descriptions)
         try:
             async with OllamaClient(self.cfg) as client:
-                text = await client._generate(prompt)
+                # qwen3 reasons at length unless told not to: ~60 s a call instead of ~2 s.
+                text = await client._generate(prompt, think=False, format=_SCHEMA)
                 data = client._parse_json(text)
         except httpx.HTTPError as e:
-            raise ModelError(f"ollama request failed: {e}") from e
+            raise ModelError(f"ollama request failed: {type(e).__name__} {e}") from e
         return _result(data, descriptions)
 
 

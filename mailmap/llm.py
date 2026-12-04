@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -191,7 +192,7 @@ class OllamaClient:
                 return None
         return None
 
-    async def _generate(self, prompt: str) -> str:
+    async def _generate(self, prompt: str, **options: Any) -> str:
         """Send a generation request to Ollama.
 
         Args:
@@ -209,6 +210,7 @@ class OllamaClient:
                 "model": self.config.model,
                 "prompt": prompt,
                 "stream": False,
+                **options,
             },
         )
         response.raise_for_status()
