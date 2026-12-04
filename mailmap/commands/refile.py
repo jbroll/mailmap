@@ -21,6 +21,9 @@ from ..rules import RulesError
 
 logger = logging.getLogger("mailmap")
 
+MOVE_ATTEMPTS = 3
+MOVE_RETRY_DELAY = 5
+
 
 def _exit(message: str) -> SystemExit:
     print(message, file=sys.stderr)
@@ -68,6 +71,18 @@ async def refile_folder(
                 stage=d.stage, target=d.target, score=d.score, action=action,
             )
 
+        async def move(uid: int, target: str) -> bool:
+            for attempt in range(MOVE_ATTEMPTS):
+                try:
+                    client.move_email(uid, folder, ensure_folder_path(client, target, delim))
+                    return True
+                except Exception as e:
+                    logger.warning(f"Move failed (attempt {attempt + 1}/{MOVE_ATTEMPTS}): {e}")
+                    if attempt < MOVE_ATTEMPTS - 1:
+                        await asyncio.sleep(MOVE_RETRY_DELAY)
+                        reconnect()
+            return False
+
         moved_any = False
         for uid in client.fetch_uids(folder, limit=limit):
             message = client.fetch_email(uid, folder)
@@ -112,10 +127,7 @@ async def refile_folder(
             else:
                 if moved_any:
                     await asyncio.sleep(rate_limit)
-                try:
-                    client.move_email(uid, folder, ensure_folder_path(client, d.target, delim))
-                except Exception as e:
-                    logger.error(f"Move failed for {mid}: {e}")
+                if not await move(uid, d.target):
                     record(uid, message, d, "failed")
                     continue
                 moved_any = True

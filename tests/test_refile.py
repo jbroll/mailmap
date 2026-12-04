@@ -147,3 +147,23 @@ async def test_header_failure_records_auth_failed_and_continues(db, temp_dir):
     assert counts["failed"] == 1 and counts["moved"] == 1
     assert db.get_email("<m1@x>").classification is None
     assert lines(config)[0]["stage"] == "auth"
+
+
+async def test_move_retries_after_transient_error(db, temp_dir):
+    config, ctx, client = setup(temp_dir, uids=(5,))
+    client.move_email.side_effect = [OSError("drop"), None]
+    with patch("mailmap.commands.refile.asyncio.sleep"):
+        counts = await run(config, ctx, client, db)
+    assert counts == {"moved": 1}
+    assert client.move_email.call_count == 2
+    client.connect.assert_called()
+
+
+async def test_move_fails_after_three_attempts_and_continues(db, temp_dir):
+    config, ctx, client = setup(temp_dir, uids=(1, 2))
+    client.move_email.side_effect = [OSError("x")] * 3 + [None]
+    with patch("mailmap.commands.refile.asyncio.sleep"):
+        counts = await run(config, ctx, client, db)
+    assert counts == {"failed": 1, "moved": 1}
+    assert db.get_email("<m1@x>").classification == "Bulk.Events"
+    assert [x["action"] for x in lines(config)] == ["failed", "moved"]
