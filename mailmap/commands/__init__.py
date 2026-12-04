@@ -4,6 +4,7 @@ from .classify import bulk_classify, run_bulk_classify, transfer_emails
 from .correspondents import correspondents_cmd
 from .daemon import EmailProcessor, run_daemon, run_listener
 from .embed import run_embed_command
+from .evaluate import eval_cmd
 from .imap_ops import (
     copy_email_cmd,
     create_folder_cmd,
@@ -16,6 +17,7 @@ from .imap_ops import (
 from .init import init_folders_from_samples, run_init_folders
 from .learn import learn_from_existing_folders, run_learn_folders
 from .refile import refile_folder
+from .sample import sample_cmd
 from .upload import cleanup_folders, cleanup_thunderbird_folders, upload_to_imap
 from .utils import (
     apply_cli_overrides,
@@ -41,6 +43,9 @@ __all__ = [
     "EmailProcessor",
     "run_daemon",
     "run_listener",
+    # sample and eval
+    "eval_cmd",
+    "sample_cmd",
     # refile
     "refile_folder",
     # init

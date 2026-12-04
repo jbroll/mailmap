@@ -87,6 +87,13 @@ class ImapClient(ToolImapClient):
         data = self.raw.fetch([uid], ["BODY.PEEK[HEADER]"]).get(uid)
         return data.get(b"BODY[HEADER]") if data else None
 
+    def find_message(self, message_id: str, folders: list[str]) -> tuple[str, int] | None:
+        for folder in folders:
+            self.raw.select_folder(folder, readonly=True)
+            if uids := self.raw.search(["HEADER", "Message-ID", message_id]):
+                return folder, uids[0]
+        return None
+
     def fetch_all_message_ids(self, folder: str) -> list[str]:
         """Fetch all Message-ID headers from a folder."""
         self.select_folder(folder)

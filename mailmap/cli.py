@@ -17,6 +17,7 @@ from .commands import (
     create_folder_cmd,
     dedup_folders,
     delete_folder_cmd,
+    eval_cmd,
     list_categories_cmd,
     list_classifications,
     list_emails_cmd,
@@ -30,6 +31,7 @@ from .commands import (
     run_embed_command,
     run_init_folders,
     run_learn_folders,
+    sample_cmd,
     summary_cmd,
     sync_transfers,
     transfer_emails,
@@ -263,6 +265,23 @@ def build_parser() -> argparse.ArgumentParser:
     refile_parser.add_argument("--limit", type=int, help="Process at most N messages")
     refile_parser.add_argument(
         "--rate-limit", type=float, default=1.0, help="Seconds between moves (default: 1.0)"
+    )
+
+    sample_parser = subparsers.add_parser(
+        "sample", help="Draw a stratified random sample to label by hand"
+    )
+    add_common_args(sample_parser)
+    sample_parser.add_argument("--total", type=int, required=True, help="Approximate sample size")
+    sample_parser.add_argument("--out", type=Path, required=True, help="CSV file to write")
+    sample_parser.add_argument("--seed", type=int, help="Seed the random draw")
+
+    eval_parser = subparsers.add_parser(
+        "eval", help="Score the decision stages against a labeled key"
+    )
+    add_common_args(eval_parser)
+    eval_parser.add_argument("--key", type=Path, required=True, help="Labeled CSV from sample")
+    eval_parser.add_argument(
+        "--provider", choices=["ollama", "anthropic"], help="Model provider for this run"
     )
 
     # reset - Reset database
@@ -528,6 +547,12 @@ def _run_command(args, config: Config, db: Database) -> None:
                 rate_limit=args.rate_limit,
             ))
         print(", ".join(f"{k}: {v}" for k, v in sorted(counts.items())) or "No messages")
+    elif args.command == "sample":
+        n = sample_cmd(config, args.total, args.out, args.seed)
+        print(f"Wrote {n} messages to {args.out}")
+    elif args.command == "eval":
+        with db:
+            asyncio.run(eval_cmd(config, db, args.key, args.provider))
     elif args.command == "embed":
         rebuild = getattr(args, "rebuild", False)
         seed_from_imap = getattr(args, "seed_from_imap", False)
