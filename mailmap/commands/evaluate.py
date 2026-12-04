@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import sys
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 
@@ -29,9 +30,10 @@ async def _score_row(ctx, h, subject: str, body: str) -> dict[str, str | None]:
         result = await ctx.provider.classify(build_input(h, subject, body), ctx.tree.descriptions)
         filed = result.predicted_folder in ctx.tree.leaves and result.confidence >= ctx.min_confidence
         answers["model"] = result.predicted_folder if filed else KEEP
-        answers["pipeline"] = (await decide(h, subject, body, ctx, mode="daemon")).target
     except ModelError:
         pass
+    with suppress(ModelError):
+        answers["pipeline"] = (await decide(h, subject, body, ctx, mode="daemon")).target
     return answers
 
 

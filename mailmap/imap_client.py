@@ -89,8 +89,13 @@ class ImapClient(ToolImapClient):
 
     def find_message(self, message_id: str, folders: list[str]) -> tuple[str, int] | None:
         for folder in folders:
-            self.raw.select_folder(folder, readonly=True)
-            if uids := self.raw.search(["HEADER", "Message-ID", message_id]):
+            try:
+                self.raw.select_folder(folder, readonly=True)
+                uids = self.raw.search(["HEADER", "Message-ID", message_id])
+            except Exception as e:
+                logger.debug(f"Skipping {folder} while searching for {message_id}: {e}")
+                continue
+            if uids:
                 return folder, uids[0]
         return None
 

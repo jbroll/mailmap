@@ -41,6 +41,15 @@ def test_find_message_searches_each_folder():
     raw_client.search.assert_called_with(["HEADER", "Message-ID", "<a@x>"])
 
 
+def test_find_message_skips_unselectable_folder():
+    client = ImapClient.__new__(ImapClient)
+    raw_client = MagicMock()
+    raw_client.select_folder.side_effect = [Exception("noselect"), None]
+    raw_client.search.return_value = [7]
+    with patch.object(ImapClient, "raw", raw_client):
+        assert client.find_message("<a@x>", ["Area", "Old"]) == ("Old", 7)
+
+
 def test_find_message_none_when_absent():
     client = ImapClient.__new__(ImapClient)
     with patch.object(ImapClient, "raw", MagicMock(search=MagicMock(return_value=[]))):
@@ -181,3 +190,11 @@ async def test_eval_provider_flag_overrides_config(tmp_path, db):
                         provider="anthropic")
     assert bc.call_args.args[0].model.provider == "anthropic"
     assert ModelConfig().provider == "ollama"
+
+
+async def test_eval_pipeline_answers_without_model_when_rule_matches(tmp_path, db, capsys):
+    ctx = make_ctx(provider=FakeProvider(error=True))
+    await run_eval(tmp_path, db, [("1", "Bulk.Events")], {"1": "ev@x.org"}, ctx=ctx)
+    out = capsys.readouterr().out
+    assert "| pipeline | all | 1 | 1.00 | 1.00 |" in out
+    assert "| model | all | 1 | 0.00 | - |" in out
