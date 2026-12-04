@@ -23,6 +23,7 @@ from .commands import (
     list_folders_cmd,
     move_email_cmd,
     read_email_cmd,
+    refile_folder,
     reset_database,
     run_bulk_classify,
     run_daemon,
@@ -252,6 +253,17 @@ def build_parser() -> argparse.ArgumentParser:
         "correspondents", help="Collect addresses John has written to from the Sent folder"
     )
     add_common_args(correspondents_parser)
+
+    refile_parser = subparsers.add_parser(
+        "refile", help="Move mail out of an old flat folder through the decision pipeline"
+    )
+    add_common_args(refile_parser)
+    refile_parser.add_argument("--folder", required=True, help="Old folder, as named on the server")
+    refile_parser.add_argument("--dry-run", action="store_true", help="Log decisions without moving")
+    refile_parser.add_argument("--limit", type=int, help="Process at most N messages")
+    refile_parser.add_argument(
+        "--rate-limit", type=float, default=1.0, help="Seconds between moves (default: 1.0)"
+    )
 
     # reset - Reset database
     reset_parser = subparsers.add_parser("reset", help="Delete database and start fresh")
@@ -509,6 +521,13 @@ def _run_command(args, config: Config, db: Database) -> None:
         dedup_folders(config, dry_run=dry_run)
     elif args.command == "correspondents":
         correspondents_cmd(config, db)
+    elif args.command == "refile":
+        with db:
+            counts = asyncio.run(refile_folder(
+                config, db, args.folder, dry_run=args.dry_run, limit=args.limit,
+                rate_limit=args.rate_limit,
+            ))
+        print(", ".join(f"{k}: {v}" for k, v in sorted(counts.items())) or "No messages")
     elif args.command == "embed":
         rebuild = getattr(args, "rebuild", False)
         seed_from_imap = getattr(args, "seed_from_imap", False)

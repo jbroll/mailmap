@@ -15,6 +15,7 @@ from .imap_ops import (
 )
 from .init import init_folders_from_samples, run_init_folders
 from .learn import learn_from_existing_folders, run_learn_folders
+from .refile import refile_folder
 from .upload import cleanup_folders, cleanup_thunderbird_folders, upload_to_imap
 from .utils import (
     apply_cli_overrides,
@@ -40,6 +41,8 @@ __all__ = [
     "EmailProcessor",
     "run_daemon",
     "run_listener",
+    # refile
+    "refile_folder",
     # init
     "init_folders_from_samples",
     "run_init_folders",
