@@ -1,23 +1,27 @@
 # Mailmap
 
-Email classification daemon that monitors an IMAP server and automatically organizes emails into folders using a local LLM and an embedding-based classifier.
+Email classification daemon that monitors an IMAP server and files emails into a dot-delimited folder tree using rules and a language model (Ollama or Anthropic).
 
 ## How It Works
 
-Mailmap connects to an IMAP server and classifies incoming emails in two stages:
+For each new INBOX message the daemon runs these stages in order. The first stage that answers wins, and the decision log records which one it was.
 
-1. **Embedding fast-path** — each email is embedded via `nomic-embed-text` (768-dim float32). The embedding is compared to per-folder centroids (mean of all known embeddings for that folder). If the top match is clear enough, classification is instant.
+1. **auth**: `dmarc=fail` or `spf=fail` in the first `Authentication-Results` header keeps the message in INBOX.
+2. **rule**: the rules file is checked by `list_id`, then `from`, then `domain`.
+3. **map**: refile only. A source folder with a fixed target in `[refile.map]` files there.
+4. **correspondent**: mail from someone you have written to stays in INBOX. In refile, older mail files to `ECCG.People` or `Personal.People`.
+5. **model**: the model picks a leaf or `INBOX`. Low confidence or an unknown folder keeps the message.
 
-2. **LLM fallback** — when the centroid match is ambiguous or a folder has too few examples, the email is sent to `qwen3:14b` via Ollama with a reasoning prompt that references your `categories.txt` descriptions.
+Nothing moves unless the target is in `[sorting] enabled` and `--dry-run` is off. Otherwise the decision is only logged to `decisions.jsonl`. The embedding classifier (`classify`, `embed`) is not used by the daemon.
 
-As you accumulate examples and use `mailmap sync` to pick up manual corrections, the centroid classifier improves and the LLM is needed less often.
+The one-time work of labeling, dry-run review, enabling categories, and retiring the old folders is in [docs/runbooks/sorting-v2-housekeeping.md](docs/runbooks/sorting-v2-housekeeping.md).
 
 ## Requirements
 
 - Python 3.11+
 - [uv](https://docs.astral.sh/uv/)
 - `imap-tool`, fetched from GitHub at the commit pinned in `uv.lock` (`uv lock --upgrade-package imap-tool` to move it)
-- Ollama on a GPU host with `qwen3:14b` and `nomic-embed-text` pulled
+- Ollama on a GPU host with `qwen3:14b` pulled (`nomic-embed-text` for the `embed` command), or an `ANTHROPIC_API_KEY`
 - IMAP server with IDLE support
 
 ## Installation
@@ -37,6 +41,7 @@ Run commands with `uv run mailmap ...`, or activate `.venv` in an interactive sh
 |----------|-------------|
 | `MAILMAP_IMAP_USERNAME` | IMAP login (required) |
 | `MAILMAP_IMAP_PASSWORD` | IMAP password — never stored in config |
+| `ANTHROPIC_API_KEY` | Anthropic key, read when `[model] provider = "anthropic"` |
 | `MAILMAP_WS_TOKEN` | WebSocket auth token (optional, Thunderbird extension only) |
 
 ### config.toml
@@ -54,6 +59,24 @@ base_url = "http://192.168.1.169:11434"   # GPU host
 model = "qwen3:14b"
 embed_model = "nomic-embed-text"
 timeout_seconds = 300
+
+[sorting]
+rules_file = "rules.txt"        # see Rules file below
+log_file = "decisions.jsonl"
+enabled = []                    # leaves or areas the daemon may move into
+aliases = ["me@example.com"]    # your own addresses
+sent_folder = "Sent"
+correspondent_refresh_hours = 24
+refile_keep_days = 30
+
+[model]
+provider = "ollama"             # or "anthropic"
+anthropic_model = "claude-haiku-5-5"
+min_confidence = 0.5
+
+[refile.map]                    # old folder -> leaf, or "classify"; defaults in config.example.toml
+Travel = "Personal.Travel"
+Shopping = "classify"
 
 [embedding]
 enabled = true
@@ -73,22 +96,26 @@ skip_folders = ["Junk", "Spam", "Trash", "Deleted Items", "Deleted"]
 
 ### categories.txt
 
-Defines destination folders and the descriptions the LLM uses to classify emails.
+Lists the leaf folders, one `Area.Leaf: description` each. Mail is filed only into leaves, and the area folders are their parents. The model reads the descriptions to choose a folder, so each one states what kind of mail belongs there.
 
 ```
-# CategoryName: Description (no spaces in name, can span lines)
+Bulk.Events: A specific gathering is happening at a date and time, and you
+are being invited or updated.
 
-Personal: A real person writing to you personally. The sender is an
-individual using their own email address.
-
-Financial: From a financial institution about your money. The sender's
-primary business is managing financial assets — banks, brokerages, etc.
-
-AccountSecurity: A security action is required or has occurred. Two-factor
-codes, login alerts, password resets.
+Money.BankBills: From a financial institution about your money, and bills to pay.
 ```
 
-Write descriptions that define the **essence** of a category — what makes it uniquely itself — rather than listing specific senders or explicit exclusions.
+### Rules file
+
+`rules.txt` (path set by `[sorting] rules_file`) holds one rule per line as `kind value target`. `#` starts a comment. `target` is a leaf or `INBOX`.
+
+```
+list_id   announce.example.org   Bulk.Newsletters
+from      billing@example.com    Money.BankBills
+domain    github.com             RKRoll.GitHub
+```
+
+`list_id` matches the id inside `<...>` of the `List-Id` header, `from` the exact address, and `domain` the domain and its subdomains (longest match wins). Matching ignores case. Kinds are checked in that order. A malformed line or an unknown target stops the command at startup.
 
 ```bash
 mailmap categories         # List current categories
@@ -138,7 +165,8 @@ mailmap transfer --rate-limit 1.0
 ### 6. Start the daemon for ongoing classification
 
 ```bash
-mailmap daemon --move
+mailmap daemon --move --dry-run     # log decisions only
+mailmap daemon --move               # move mail whose target is in [sorting] enabled
 ```
 
 ## CLI Commands
@@ -147,8 +175,18 @@ mailmap daemon --move
 
 ```bash
 mailmap daemon                      # Monitor INBOX, classify new emails
-mailmap daemon --move               # Also move classified emails to folders
+mailmap daemon --move               # Also move mail whose target is enabled
+mailmap daemon --dry-run            # Log decisions, move nothing (overrides --move)
 mailmap daemon --process-existing   # Classify existing unclassified emails first
+```
+
+### Sorting
+
+```bash
+mailmap refile --folder OLD [--dry-run] [--limit N] [--rate-limit SECS]  # Run the pipeline over an old folder and move the results
+mailmap correspondents              # Rebuild the correspondent list from the Sent folder
+mailmap sample --total N --out key.csv   # Stratified sample as a CSV to label by hand
+mailmap eval --key key.csv [--provider ollama|anthropic]   # Per-stage coverage and accuracy against the labels
 ```
 
 ### Bulk Classification
@@ -250,13 +288,13 @@ Source commands (classify, learn, init) also accept:
 ┌──────────────────────────────────────────────────────────────────┐
 │                         CLI (cli.py)                             │
 ├──────────────────────────────────────────────────────────────────┤
-│  daemon │ classify │ embed │ sync │ transfer │ imap_ops │ utils  │
+│  daemon │ refile │ classify │ embed │ sync │ transfer │ utils … │
 ├─────────────────────────────────────────────────────────────────-┤
 │                                                                  │
 │  ┌──────────────────────────────────────────────────────────┐    │
-│  │              HybridClassifier (classifier.py)            │    │
-│  │  Embedding fast-path  →  cosine(email, centroid)         │    │
-│  │  LLM fallback         →  OllamaClient.classify_email()   │    │
+│  │                 decide (pipeline.py)                     │    │
+│  │  auth → rule → map → correspondent → model               │    │
+│  │  model: OllamaClient or Anthropic (providers.py)         │    │
 │  └──────────────────────────────────────────────────────────┘    │
 │                                                                  │
 │  ┌─────────────────┐  ┌──────────────────┐  ┌───────────────┐   │

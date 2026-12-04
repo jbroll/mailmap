@@ -34,7 +34,11 @@ mailmap/
 ├── cli.py              # Argument parsing, command dispatch
 ├── main.py             # Entry point
 ├── commands/           # Command implementations
-│   ├── daemon.py       # IMAP IDLE listener, EmailProcessor
+│   ├── daemon.py       # IMAP IDLE listener, EmailProcessor (calls decide)
+│   ├── refile.py       # refile: run decide over an old folder, UID MOVE
+│   ├── correspondents.py # correspondents: scan Sent into the table
+│   ├── sample.py       # sample: stratified CSV answer key
+│   ├── evaluate.py     # eval: per-stage coverage and accuracy vs labels
 │   ├── classify.py     # Bulk classification
 │   ├── embed.py        # Embedding bootstrap and centroid rebuild
 │   ├── learn.py        # Learn categories from Thunderbird
@@ -55,7 +59,15 @@ mailmap/
 ├── imap_client.py      # ImapClient (+ fetch_all_headers), ImapListener
 ├── llm.py              # Ollama REST client (OllamaClient)
 ├── embedding.py        # EmbeddingClient + pure-stdlib vector math
-├── classifier.py       # HybridClassifier (centroid fast-path + LLM fallback)
+├── classifier.py       # HybridClassifier (classify/embed commands only, not the daemon)
+├── pipeline.py         # decide(): auth, rule, map, correspondent, model
+├── headers.py          # BODY.PEEK[HEADER] fetch, From/To/Cc/List-Id/Authentication-Results
+├── rules.py            # rules file parsing and matching
+├── tree.py             # leaves and areas from categories.txt, enabled checks
+├── providers.py        # model providers: Ollama and Anthropic, shared prompt
+├── decision_log.py     # decisions.jsonl lines
+├── folders.py          # hierarchy delimiter, ensure_folder (create + subscribe)
+├── correspondents.py   # Sent scan, correspondents table
 ├── categories.py       # categories.txt parsing
 ├── content.py          # Email body extraction/cleaning
 ├── spam.py             # Header-based spam detection
@@ -76,27 +88,25 @@ mailmap/
 3. Add dispatch in `cli.py` main function
 4. Export from `commands/__init__.py`
 
-### Classification Pipeline (Hybrid)
+### Decision Pipeline (daemon and refile)
 
-```
-New email
-    │
-    ▼
-EmbeddingClient.embed(text)   →  768-dim float32 vector
-    │
-    ▼
-HybridClassifier.classify(email_dict, folder_descriptions)
-    ├─ cosine(vec, centroid) for each folder
-    ├─ top_sim >= min_similarity AND margin >= min_margin?
-    │     ├─ YES → fast path (return centroid match)
-    │     └─ NO  → LLM fallback (OllamaClient.classify_email)
-    ▼
-ClassificationResult(predicted_folder, confidence, ...)
-DB update: classification + embedding stored
-```
+`pipeline.decide(message, headers, mode) -> Decision(stage, target, score)`.
+The first stage that answers wins; the stage name is stored in `emails.stage`
+and in the decision log.
 
-Thresholds (config `[embedding]`): `min_similarity=0.55`, `min_margin=0.05`,
-`min_examples=5` (folders with fewer embeddings are skipped in centroid pass).
+1. `auth`: first `Authentication-Results` has `dmarc=fail` or `spf=fail` → keep.
+2. `rule`: `rules.txt` by `list_id`, then `from`, then `domain`.
+3. `map`: refile mode only; `[refile.map]` fixed target (`classify` falls through).
+4. `correspondent`: sender in `correspondents` and not in `aliases` → keep. In
+   refile, older than `refile_keep_days` → `ECCG.People` or `Personal.People`.
+5. `model`: leaves plus `INBOX`. Confidence below `min_confidence`, an unknown
+   folder, or unparseable output → keep.
+
+Outcomes are file (a leaf) or keep (stored as classification `INBOX`). Never
+produce `Unknown`. A header-fetch or model error gives keep with action
+`failed` and leaves `classification` NULL so `--process-existing` retries.
+Categories are written with `.` and converted to the server delimiter in
+`folders.py`.
 
 ### Email Processing Flow (Daemon)
 
@@ -106,12 +116,20 @@ ImapListener (IDLE)
     → loop.call_soon_threadsafe (thread-safe queue)
     → EmailProcessor.process_loop
     → _process_email
-        → HybridClassifier.classify (embed fast-path or LLM fallback)
-        → DB update
-        → optionally move email to folder
+        → headers.fetch (BODY.PEEK[HEADER])
+        → pipeline.decide
+        → DB update (classification, confidence, stage)
+        → decision_log line
+        → move only if --move, not --dry-run, outcome is file, and the target
+          or its area is in [sorting] enabled; else action is logged/kept
 ```
 
+`refile` runs `decide` in refile mode over one old folder and ignores
+`enabled`. The embedding classifier is not called by the daemon.
+
 ### Bulk Classification Flow (classify command)
+
+Uses HybridClassifier (embedding centroids, then LLM), not `decide`.
 
 The classify command handles two types of emails:
 

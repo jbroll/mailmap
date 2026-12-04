@@ -43,3 +43,45 @@ enabled = false
 host = "127.0.0.1"
 # Port for WebSocket server
 port = 9753
+
+[sorting]
+rules_file = "rules.txt"
+log_file = "decisions.jsonl"
+# Leaves or areas the daemon may move mail into; "Bulk" enables every Bulk.* leaf.
+enabled = []
+# The owner's own addresses. rkroll@rkroll.com is Rachel Roll's address and stays out of
+# aliases, so mail from her is treated as a correspondent.
+aliases = []
+sent_folder = "Sent"
+correspondent_refresh_hours = 24
+refile_keep_days = 30
+
+[model]
+provider = "ollama"          # or "anthropic" (key in ANTHROPIC_API_KEY)
+anthropic_model = "claude-haiku-5-5"
+min_confidence = 0.5
+
+# Old folder -> leaf, or "classify" to run the full pipeline.
+[refile.map]
+GitHub = "RKRoll.GitHub"
+Healthcare = "Personal.Healthcare"
+Financial = "Money.BankBills"
+AccountSecurity = "Accounts.Security"
+Receipts = "Money.ReceiptsOrders"
+Orders = "Money.ReceiptsOrders"
+Events = "Bulk.Events"
+Travel = "Personal.Travel"
+SocialMedia = "Bulk.Social"
+Newsletters = "Bulk.Newsletters"
+Career = "Personal.Career"
+Promotions = "Bulk.Promotions"
+INBOX = "classify"
+Personal = "classify"
+ECCG = "classify"
+RKRoll = "classify"
+Community = "classify"
+LocalPolitics = "classify"
+Wellness = "classify"
+OnlineServices = "classify"
+TechSupport = "classify"
+Shopping = "classify"
