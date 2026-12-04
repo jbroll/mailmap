@@ -84,3 +84,18 @@ class TestLoadConfig:
     def test_load_config_missing_file(self, temp_dir):
         with pytest.raises(FileNotFoundError):
             load_config(temp_dir / "nonexistent.toml")
+
+
+def test_load_config_sorting_defaults(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('[imap]\nhost = "h"\n')
+    c = load_config(p)
+    assert c.sorting.enabled == [] and c.sorting.refile_keep_days == 30
+    assert c.model.provider == "ollama" and c.model.anthropic_model == "claude-haiku-5-5"
+    assert c.refile_map["GitHub"] == "RKRoll.GitHub" and c.refile_map["Shopping"] == "classify"
+
+
+def test_load_config_refile_map_override(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('[imap]\nhost = "h"\n[refile.map]\nFoo = "Bulk.Events"\n')
+    assert load_config(p).refile_map == {"Foo": "Bulk.Events"}

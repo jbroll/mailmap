@@ -470,3 +470,55 @@ class TestEmailOperations:
         # Should handle empty list gracefully
         marked = test_db.mark_many_as_transferred([])
         assert marked == 0
+
+
+def _email(mid="<a@x>"):
+    return Email(message_id=mid, folder_id="INBOX", subject="s", from_addr="f@x", mbox_path="m")
+
+
+def test_insert_email_preserves_embedding_and_transferred(test_db):
+    test_db.insert_email(_email())
+    test_db.set_embedding("<a@x>", b"x")
+    test_db.mark_as_transferred("<a@x>")
+    test_db.insert_email(_email())
+    assert test_db.get_embedding("<a@x>") == b"x"
+    assert test_db.get_email("<a@x>").transferred_at is not None
+
+
+def test_set_decision_writes_stage(test_db):
+    test_db.insert_email(_email())
+    test_db.set_decision("<a@x>", "Bulk.Events", 0.9, "rule")
+    row = test_db.conn.execute("SELECT * FROM emails").fetchone()
+    assert (row["classification"], row["confidence"], row["stage"]) == ("Bulk.Events", 0.9, "rule")
+
+
+def test_correspondents_upsert_counts(test_db):
+    test_db.upsert_correspondent("a@x.com", datetime(2026, 1, 2))
+    test_db.upsert_correspondent("a@x.com", datetime(2026, 1, 1))
+    rows = test_db.conn.execute("SELECT * FROM correspondents").fetchall()
+    assert len(rows) == 1 and rows[0]["count"] == 2
+    assert str(rows[0]["last_sent"]).startswith("2026-01-02")
+    assert test_db.get_correspondents() == {"a@x.com"}
+
+
+def test_labels_upsert_replaces(test_db):
+    test_db.upsert_label("<a@x>", "Bulk.Events")
+    test_db.upsert_label("<a@x>", "Personal.Travel")
+    assert test_db.get_labels() == {"<a@x>": "Personal.Travel"}
+
+
+def test_migration_adds_stage_to_old_db(temp_dir):
+    import sqlite3
+
+    path = temp_dir / "old.db"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE emails (message_id TEXT PRIMARY KEY, folder_id TEXT NOT NULL, "
+        "subject TEXT, from_addr TEXT, mbox_path TEXT, classification TEXT, confidence REAL, "
+        "is_spam INTEGER DEFAULT 0, spam_reason TEXT, processed_at TIMESTAMP)"
+    )
+    conn.commit()
+    conn.close()
+    with Database(path) as db:
+        cols = {r["name"] for r in db.conn.execute("PRAGMA table_info(emails)")}
+    assert "stage" in cols

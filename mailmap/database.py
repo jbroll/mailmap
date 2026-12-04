@@ -47,6 +47,17 @@ CREATE TABLE IF NOT EXISTS folder_centroids (
     updated_at TIMESTAMP NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS correspondents (
+    address TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    last_sent TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS labels (
+    message_id TEXT PRIMARY KEY,
+    label TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_emails_folder ON emails(folder_id);
 CREATE INDEX IF NOT EXISTS idx_emails_classification ON emails(classification);
 CREATE INDEX IF NOT EXISTS idx_emails_is_spam ON emails(is_spam);
@@ -114,17 +125,25 @@ class Database:
             self.conn.execute("ALTER TABLE emails ADD COLUMN transferred_at TIMESTAMP")
         if "embedding" not in columns:
             self.conn.execute("ALTER TABLE emails ADD COLUMN embedding BLOB")
+        if "stage" not in columns:
+            self.conn.execute("ALTER TABLE emails ADD COLUMN stage TEXT")
 
         self.conn.commit()
 
     def insert_email(self, email: Email) -> None:
-        """Insert or replace an email record."""
+        """Insert an email record, or refresh its source fields if it exists."""
         self.conn.execute(
             """
-            INSERT OR REPLACE INTO emails
+            INSERT INTO emails
             (message_id, folder_id, subject, from_addr, mbox_path,
              classification, confidence, is_spam, spam_reason, processed_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(message_id) DO UPDATE SET
+                folder_id = excluded.folder_id,
+                subject = excluded.subject,
+                from_addr = excluded.from_addr,
+                mbox_path = excluded.mbox_path,
+                processed_at = excluded.processed_at
             """,
             (
                 email.message_id,
@@ -184,6 +203,42 @@ class Database:
             (classification, confidence, datetime.now(), message_id),
         )
         self.conn.commit()
+
+    def set_decision(
+        self, message_id: str, classification: str | None, confidence: float | None, stage: str
+    ) -> None:
+        """Record a sorting decision and the stage that made it."""
+        self.conn.execute(
+            "UPDATE emails SET classification = ?, confidence = ?, stage = ? WHERE message_id = ?",
+            (classification, confidence, stage, message_id),
+        )
+        self.conn.commit()
+
+    def upsert_correspondent(self, address: str, sent_at: datetime) -> None:
+        """Count one sent message to address and keep the latest send time."""
+        self.conn.execute(
+            """
+            INSERT INTO correspondents (address, count, last_sent) VALUES (?, 1, ?)
+            ON CONFLICT(address) DO UPDATE SET
+                count = count + 1,
+                last_sent = MAX(last_sent, excluded.last_sent)
+            """,
+            (address, sent_at.isoformat()),
+        )
+        self.conn.commit()
+
+    def get_correspondents(self) -> set[str]:
+        return {r["address"] for r in self.conn.execute("SELECT address FROM correspondents")}
+
+    def upsert_label(self, message_id: str, label: str) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO labels (message_id, label) VALUES (?, ?)",
+            (message_id, label),
+        )
+        self.conn.commit()
+
+    def get_labels(self) -> dict[str, str]:
+        return {r["message_id"]: r["label"] for r in self.conn.execute("SELECT * FROM labels")}
 
     def mark_as_spam(self, message_id: str, reason: str) -> None:
         """Mark an email as spam with the matching rule."""

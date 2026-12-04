@@ -158,6 +158,47 @@ class SpamConfig:
 
 
 @dataclass
+class SortingConfig:
+    rules_file: str = "rules.txt"
+    log_file: str = "decisions.jsonl"
+    enabled: list[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)
+    sent_folder: str = "Sent"
+    correspondent_refresh_hours: int = 24
+    refile_keep_days: int = 30
+
+
+@dataclass
+class ModelConfig:
+    provider: str = "ollama"
+    anthropic_model: str = "claude-haiku-5-5"
+    min_confidence: float = 0.5
+
+
+DEFAULT_REFILE_MAP = {
+    "GitHub": "RKRoll.GitHub",
+    "Healthcare": "Personal.Healthcare",
+    "Financial": "Money.BankBills",
+    "AccountSecurity": "Accounts.Security",
+    "Receipts": "Money.ReceiptsOrders",
+    "Orders": "Money.ReceiptsOrders",
+    "Events": "Bulk.Events",
+    "Travel": "Personal.Travel",
+    "SocialMedia": "Bulk.Social",
+    "Newsletters": "Bulk.Newsletters",
+    "Career": "Personal.Career",
+    "Promotions": "Bulk.Promotions",
+    **dict.fromkeys(
+        [
+            "INBOX", "Personal", "ECCG", "RKRoll", "Community", "LocalPolitics",
+            "Wellness", "OnlineServices", "TechSupport", "Shopping",
+        ],
+        "classify",
+    ),
+}
+
+
+@dataclass
 class Config:
     imap: ImapConfig
     ollama: OllamaConfig = field(default_factory=OllamaConfig)
@@ -166,6 +207,9 @@ class Config:
     websocket: WebSocketConfig = field(default_factory=WebSocketConfig)
     spam: SpamConfig = field(default_factory=SpamConfig)
     embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
+    sorting: SortingConfig = field(default_factory=SortingConfig)
+    model: ModelConfig = field(default_factory=ModelConfig)
+    refile_map: dict[str, str] = field(default_factory=lambda: DEFAULT_REFILE_MAP.copy())
 
 
 def load_config(path: str | Path) -> Config:
@@ -233,6 +277,14 @@ def load_config(path: str | Path) -> Config:
         min_examples=embed_data.get("min_examples", 5),
     )
 
+    sorting_data = data.get("sorting", {})
+    sorting_config = SortingConfig(**sorting_data)
+
+    model_data = data.get("model", {})
+    model_config = ModelConfig(**model_data)
+
+    refile_map = data.get("refile", {}).get("map", DEFAULT_REFILE_MAP.copy())
+
     return Config(
         imap=imap_config,
         ollama=ollama_config,
@@ -241,4 +293,7 @@ def load_config(path: str | Path) -> Config:
         websocket=ws_config,
         spam=spam_config,
         embedding=embed_config,
+        sorting=sorting_config,
+        model=model_config,
+        refile_map=refile_map,
     )
