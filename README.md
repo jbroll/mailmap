@@ -325,7 +325,8 @@ emails (
     spam_reason   TEXT,            -- which rule matched
     processed_at  TIMESTAMP,
     transferred_at TIMESTAMP,      -- when copied/moved to target folder
-    embedding     BLOB             -- float32 vector (nomic-embed-text, 768-dim)
+    embedding     BLOB,            -- float32 vector (nomic-embed-text, 768-dim)
+    stage         TEXT             -- pipeline stage that decided: auth, rule, map, correspondent, model
 );
 
 folder_centroids (
@@ -333,6 +334,17 @@ folder_centroids (
     centroid      BLOB NOT NULL,    -- mean of all embeddings for this folder
     sample_count  INTEGER NOT NULL,
     updated_at    TIMESTAMP NOT NULL
+);
+
+correspondents (
+    address       TEXT PRIMARY KEY, -- recipient of mail from an alias, from Sent
+    count         INTEGER NOT NULL,
+    last_sent     TEXT NOT NULL     -- ISO timestamp
+);
+
+labels (
+    message_id    TEXT PRIMARY KEY,
+    label         TEXT NOT NULL     -- hand label from the eval key
 );
 ```
 
