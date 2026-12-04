@@ -124,7 +124,11 @@ class EmailProcessor:
         )
 
         try:
-            raw = self._get_client().fetch_header_bytes(message["folder"], message["uid"])
+            try:
+                raw = self._get_client().fetch_header_bytes(message["folder"], message["uid"])
+            except Exception as e:
+                logger.warning(f"Header fetch failed, reconnecting: {e}")
+                raw = self._reconnect_client().fetch_header_bytes(message["folder"], message["uid"])
             if not raw:
                 raise OSError("empty header fetch")
         except Exception as e:

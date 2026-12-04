@@ -20,6 +20,11 @@ def ensure_folder_path(client: ImapClient, category: str, delim: str) -> str:
     for i in range(1, len(parts) + 1):
         name = delim.join(parts[:i])
         if not client.folder_exists(name):
-            client.raw.create_folder(name)
+            try:
+                client.raw.create_folder(name)
+            except Exception as e:
+                # folder_exists misses a \Noselect parent, which the server reports as already there
+                if "already" not in str(e).lower():
+                    raise
             client.raw.subscribe_folder(name)
     return to_server_name(category, delim)

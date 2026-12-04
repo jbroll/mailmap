@@ -39,3 +39,11 @@ def test_ensure_skips_existing():
     assert ensure_folder_path(client, "Bulk.Promotions", "/") == "Bulk/Promotions"
     client.raw.create_folder.assert_called_once_with("Bulk/Promotions")
     client.raw.subscribe_folder.assert_called_once_with("Bulk/Promotions")
+
+
+def test_ensure_tolerates_already_exists_on_noselect_parent():
+    client = MagicMock()
+    client.folder_exists.return_value = False
+    client.raw.create_folder.side_effect = [Exception("[ALREADYEXISTS] Mailbox already exists"), None]
+    assert ensure_folder_path(client, "Bulk.Promotions", ".") == "Bulk.Promotions"
+    assert client.raw.create_folder.call_count == 2

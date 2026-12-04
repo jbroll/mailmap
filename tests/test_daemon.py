@@ -100,7 +100,8 @@ async def test_model_error_leaves_classification_null_and_logs_failed(db, temp_d
 async def test_header_fetch_failure_logs_failed_classification_null(db, temp_dir):
     proc, client, config = make(db, temp_dir, enabled=["Bulk"])
     client.fetch_header_bytes.side_effect = OSError("gone")
-    await proc._process_email(MSG)
+    with patch.object(proc, "_reconnect_client", return_value=client):
+        await proc._process_email(MSG)
     line = log_lines(config)[0]
     assert (line["action"], line["stage"], line["target"]) == ("failed", "auth", "INBOX")
     assert db.get_email("<m1@x>").classification is None
@@ -174,3 +175,17 @@ def test_build_context(db, temp_dir):
     assert ctx.min_confidence == 0.7
     assert ctx.tree.leaves == {"Bulk.Events"}
     assert ctx.keep_days == config.sorting.refile_keep_days
+
+
+async def test_header_fetch_reconnects_once_then_decides(db, temp_dir):
+    proc, client, config = make(db, temp_dir, enabled=["Bulk"])
+    client.fetch_header_bytes.side_effect = OSError("stale")
+    fresh = MagicMock()
+    fresh.fetch_header_bytes.return_value = RAW
+    fresh.raw.list_folders.return_value = [((), b".", "")]
+    fresh.folder_exists.return_value = True
+    with patch.object(proc, "_reconnect_client", return_value=fresh) as rc:
+        await proc._process_email(MSG)
+    rc.assert_called_once()
+    assert log_lines(config)[0]["stage"] == "model"
+    assert db.get_email("<m1@x>").classification == "Bulk.Events"
