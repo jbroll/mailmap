@@ -117,8 +117,9 @@ class AnthropicProvider:
         self.client = client
         self.model = model or cfg.anthropic_model
 
+    # A cap, not a charge: unused tokens cost nothing, and a cut-off answer is a lost row.
     async def ask(
-        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 256
+        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 1024
     ) -> object:
         client = self.client
         if client is None:
@@ -161,7 +162,7 @@ class OpenCodeProvider:
         self.session = f"mailmap-{uuid.uuid4().hex}"
 
     async def ask(
-        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 1024
+        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 4096
     ) -> object:
         key = os.environ.get("OPENCODE_API_KEY")
         if not key:

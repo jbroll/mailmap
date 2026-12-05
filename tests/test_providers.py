@@ -87,6 +87,7 @@ async def test_anthropic_request_shape():
     kw = fake.messages.create.call_args.kwargs
     assert kw["model"] == "claude-haiku-5-5" and kw["output_config"]["effort"] == "low"
     assert kw["output_config"]["format"]["type"] == "json_schema"
+    assert kw["max_tokens"] == 1024
     assert r.predicted_folder == "Bulk.Events" and r.confidence == 0.9
 
 
@@ -212,7 +213,7 @@ async def test_opencode_request_and_parse(monkeypatch):
     assert set(body) == {"model", "messages", "response_format", "reasoning_effort", "max_tokens"}
     assert body["model"] == "m1"
     assert body["reasoning_effort"] == "low"
-    assert body["max_tokens"] == 1024
+    assert body["max_tokens"] == 4096
     assert body["messages"] == [{"role": "user", "content": render_prompt(INP, DESC)}]
     assert body["response_format"] == {
         "type": "json_schema",
