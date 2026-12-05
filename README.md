@@ -41,7 +41,8 @@ Run commands with `uv run mailmap ...`, or activate `.venv` in an interactive sh
 |----------|-------------|
 | `MAILMAP_IMAP_USERNAME` | IMAP login (required) |
 | `MAILMAP_IMAP_PASSWORD` | IMAP password — never stored in config |
-| `ANTHROPIC_API_KEY` | Anthropic key, read when `[model] provider = "anthropic"` |
+| `ANTHROPIC_API_KEY` | Anthropic key, read when `[model] provider = "anthropic"` and by `label` and `eval` with an `anthropic:` spec |
+| `OPENCODE_API_KEY` | OpenCode key, read by `eval` with an `opencode:` spec |
 | `MAILMAP_WS_TOKEN` | WebSocket auth token (optional, Thunderbird extension only) |
 
 ### config.toml
@@ -96,14 +97,19 @@ skip_folders = ["Junk", "Spam", "Trash", "Deleted Items", "Deleted"]
 
 ### categories.txt
 
-Lists the leaf folders, one `Area.Leaf: description` each. Mail is filed only into leaves, and the area folders are their parents. The model reads the descriptions to choose a folder, so each one states what kind of mail belongs there.
+Lists the leaf folders, one `Area.Leaf: description` each. Mail is filed only into leaves, and the area folders are their parents. The model and `label` read the descriptions to choose a folder, so each one says what belongs in the leaf and where its nearest neighbors' mail goes instead. Most model errors are boundary cases between two leaves, and a tie-break sentence settles them.
 
 ```
-Bulk.Events: A specific gathering is happening at a date and time, and you
-are being invited or updated.
+Accounts.Security: Account access is at stake: two-factor codes, sign-in alerts,
+new-device notices, password resets, suspicious activity warnings, from any
+company. This takes precedence over the sender's usual folder.
 
-Money.BankBills: From a financial institution about your money, and bills to pay.
+Bulk.Events: An invitation to, or an update about, a specific gathering at a set
+date and time. A venue's season or sale announcement without a specific booking
+goes to Bulk.Promotions.
 ```
+
+A continuation line that starts with a single word and a colon (`perspective: ...`) is read as a new category; rewrap it. The daemon reads the file at startup. To add a folder, add its leaf here with a description, deploy, and add it to `enabled`; a folder created only on the server is never chosen. Moving a message by hand does not change later decisions. Corrections reach the system through the answer key, `derive-rules` and `rules.txt`.
 
 ### Rules file
 
@@ -116,6 +122,8 @@ domain    github.com             RKRoll.GitHub
 ```
 
 `list_id` matches the id inside `<...>` of the `List-Id` header, `from` the exact address, and `domain` the domain and its subdomains (longest match wins). Matching ignores case. Kinds are checked in that order. A malformed line or an unknown target stops the command at startup.
+
+Rules are a shortcut for senders whose mail always belongs in one leaf; everything else goes to the model, which judges each message against the descriptions. Write them from labeled data with `derive-rules`, not by sender volume: many senders mix kinds of mail, such as a social network's notifications and its security alerts. Leave out `.People` targets, which would move new personal mail out of INBOX before the correspondent stage keeps it, and domain rules for shared sending services such as Constant Contact.
 
 ```bash
 mailmap categories         # List current categories
@@ -191,7 +199,7 @@ mailmap derive-rules --key key.csv [--min-count 5] [--min-agreement 0.95] [--rul
 mailmap eval --key key.csv [--model SPEC ...] [--disagreements out.csv]   # Per-stage coverage and accuracy per model, plus a summary
 ```
 
-`derive-rules` groups the key's labeled rows by List-Id, From address and From domain, and prints a `rules.txt` line for each group with at least `--min-count` rows whose most common label covers at least `--min-agreement` of them. Each line follows a `# n=<rows> agreement=<0.xx>` comment. Order is `list_id`, `from`, `domain`, each by row count descending. Junk and unlabeled rows are ignored, and labels that are not leaves of the category tree or `INBOX` are skipped and counted in the last line. A domain rule needs at least 2 distinct From addresses and is left out when the group's address and list_id rules already cover all its rows with the same target. With `--rules` (default: `[sorting] rules_file`, when it exists) it also prints `# contradicted: <rule>  n=<rows> agreement=<0.xx> key says <label>` for each existing rule that matches at least `--min-count` key rows with fewer than `--min-agreement` of them carrying its target. It never writes `rules.txt`.
+`derive-rules` groups the key's labeled rows by List-Id, From address and From domain, and prints a `rules.txt` line for each group with at least `--min-count` rows whose most common label covers at least `--min-agreement` of them. Each line follows a `# n=<rows> agreement=<0.xx>` comment. Order is `list_id`, `from`, `domain`, each by row count descending. Junk and unlabeled rows are ignored, and labels that are not leaves of the category tree or `INBOX` are skipped and counted in the last line. A domain rule needs at least 2 distinct From addresses and is left out when the group's address and list_id rules already cover all its rows with the same target. With `--rules` (default: `[sorting] rules_file`, when it exists) it also prints `# contradicted: <rule>  n=<rows> agreement=<0.xx> key says <label>` for each existing rule that matches at least `--min-count` key rows with fewer than `--min-agreement` of them carrying its target. It never proposes a `.People` target and never writes `rules.txt`. Review its domain rules by hand before copying them.
 
 A model spec is `provider:model`, split on the first `:`. Providers are `anthropic` (`ANTHROPIC_API_KEY`), `ollama` (`[ollama] base_url`) and `opencode` (`OPENCODE_API_KEY`, `[model] opencode_base_url`). Without `--model`, `eval` uses `[model] provider`.
 
@@ -200,6 +208,8 @@ mailmap eval --key key.csv --model anthropic:claude-haiku-5-5 --model ollama:qwe
 ```
 
 `--disagreements` writes the rows where any model's answer differs from the label, Junk rows included, one column per model.
+
+`eval` runs the pipeline as the daemon does, which keeps a person's mail in INBOX until refile files it. An INBOX answer therefore counts as right for a `.People` label. Rules derived from a key score perfectly on that key; measure them on labels they were not derived from.
 
 `refile --folder INBOX` ignores `enabled` and moves correspondent mail older than `refile_keep_days` (30) out of INBOX into `ECCG.People` or `Personal.People`. Run it with `--dry-run` first.
 

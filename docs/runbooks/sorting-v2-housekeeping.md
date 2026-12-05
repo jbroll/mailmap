@@ -43,7 +43,7 @@ Check: `sudo sv status mailmap` shows `run` with a growing uptime; `/var/log/mai
 
 ## 4. Data files on `gpu`
 
-1. Draft `rules.txt` from a sender survey: the From domain and List-Id of every message in the old folders, ranked by volume. Write rules for bulk and automated senders with 15 or more messages; the model sorts smaller senders. Personal mail domains (gmail, yahoo, verizon, aol, outlook, roadrunner) and the co-op domains get no domain rule, because rules run before the correspondent stage. Keep it as `rules.txt` at the repo root and copy it to `gpu:/var/lib/mailmap/rules.txt` and `sudo sv restart mailmap`.
+1. Put a starting `rules.txt` at the repo root, copy it to `gpu:/var/lib/mailmap/rules.txt` and `sudo sv restart mailmap`. It may be empty: step 6.6 replaces it with rules derived from the labeled key. A sender survey ranked by volume is a poor source, because many high-volume senders mix kinds of mail.
 2. Run `mailmap correspondents`.
 
 Check: `mailmap correspondents` reports a count greater than 0. After the restart the log shows no `Rules file rules.txt not found` line and the daemon keeps running.
@@ -69,7 +69,7 @@ Steps 5 and 6 run on `gpu` with the "Running mailmap commands on `gpu`" form. Th
    - `ollama:<m>`: set `[model] provider = "ollama"` and `[ollama] model = "<m>"`.
    - `anthropic:<m>`: set `[model] provider = "anthropic"` and `anthropic_model = "<m>"`.
    - `opencode:<m>`: record it in the log and add a backlog item in `docs/backlog.md` for daemon support, since `provider` cannot be `opencode` yet.
-6. Run `mailmap derive-rules --key key.csv --rules rules.txt` on the corrected key. Copy the qualifying rules (the lines without `#`) into `rules.txt`, and fix or delete each rule printed as `# contradicted:`. Then run eval again.
+6. Run `mailmap derive-rules --key key.csv --rules rules.txt` on the corrected key. Copy the qualifying rules (the lines without `#`) into `rules.txt`, leaving out domain rules for shared sending services such as `shared1.ccsend.com`, and fix or delete each rule printed as `# contradicted:`. Then run eval again. The derived rules score perfectly on the key they came from; their real check is the dry-run week in step 7.
 
 Check: rule-stage accuracy is at least 95%. The report with one stage table per model and the summary is in the log. A `Model errors: N` line after the table means some model calls failed, and the model rows are incomplete. An `Unlabeled rows (skipped): N` line means rows in `key.csv` still have no label.
 
