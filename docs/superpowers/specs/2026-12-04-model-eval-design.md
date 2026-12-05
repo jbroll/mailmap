@@ -26,7 +26,7 @@ Pick the model-stage provider from measured accuracy. Claude Opus 5.5 labels the
 ## Behavior contract
 
 **Classifier providers.** All three send the same `classify_v2` prompt and parse the same `{predicted_folder, confidence}` result. `make_provider(config)` keeps working from `[model] provider`; `provider_from_spec(spec, config)` builds one from a spec string.
-- OpenCode request: `model`, one user message, `response_format = {"type": "json_schema", "json_schema": {"name": "classification", "schema": <classify schema>, "strict": true}}`, `reasoning_effort: "low"`, `max_tokens: 256`. The answer is `choices[0].message.content`.
+- OpenCode request: `model`, one user message, `response_format = {"type": "json_schema", "json_schema": {"name": "classification", "schema": <classify schema>, "strict": true}}`, `reasoning_effort: "low"`, `max_tokens: 1024`. The answer is `choices[0].message.content`.
 
 **`mailmap label --key FILE [--model SPEC]`** (default `anthropic:claude-opus-5-5`)
 - For each row with an empty `label`: find the message by Message-ID (`find_message`), fetch it, and ask the model for `{label, reason}` with prompt `label_v1`.

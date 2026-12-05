@@ -99,6 +99,13 @@ async def test_anthropic_invalid_choice_is_empty():
     assert r.predicted_folder == "" and r.confidence == 0.9
 
 
+async def test_anthropic_max_tokens_raises():
+    fake = fake_client()
+    fake.messages.create.return_value = msg("max_tokens", '{"label": "Jun')
+    with pytest.raises(ModelError, match="truncated"):
+        await AnthropicProvider(ModelConfig(), client=fake).ask("p", _SCHEMA)
+
+
 async def test_anthropic_refusal_raises():
     fake = fake_client()
     fake.messages.create.return_value = msg("refusal")
@@ -205,7 +212,7 @@ async def test_opencode_request_and_parse(monkeypatch):
     assert set(body) == {"model", "messages", "response_format", "reasoning_effort", "max_tokens"}
     assert body["model"] == "m1"
     assert body["reasoning_effort"] == "low"
-    assert body["max_tokens"] == 256
+    assert body["max_tokens"] == 1024
     assert body["messages"] == [{"role": "user", "content": render_prompt(INP, DESC)}]
     assert body["response_format"] == {
         "type": "json_schema",
@@ -225,8 +232,21 @@ async def test_opencode_http_error_raises(monkeypatch):
         await opencode(lambda r: httpx.Response(500)).classify(INP, DESC)
 
 
-@pytest.mark.parametrize("content", ["I think it is Events.", ""])
-async def test_opencode_non_json_content_gives_empty(monkeypatch, content):
+async def test_opencode_prose_content_gives_empty(monkeypatch):
     monkeypatch.setenv("OPENCODE_API_KEY", "k")
-    r = await opencode(lambda r: reply(content)).classify(INP, DESC)
+    r = await opencode(lambda r: reply("I think it is Events.")).classify(INP, DESC)
     assert r.predicted_folder == ""
+
+
+async def test_opencode_empty_content_raises(monkeypatch):
+    monkeypatch.setenv("OPENCODE_API_KEY", "k")
+    with pytest.raises(ModelError, match="truncated or empty"):
+        await opencode(lambda r: reply("")).classify(INP, DESC)
+
+
+async def test_opencode_finish_reason_length_raises(monkeypatch):
+    monkeypatch.setenv("OPENCODE_API_KEY", "k")
+    resp = httpx.Response(200, json={"choices": [
+        {"finish_reason": "length", "message": {"content": '{"predicted_folder": "Bulk.Ev'}}]})
+    with pytest.raises(ModelError, match="truncated or empty"):
+        await opencode(lambda r: resp).classify(INP, DESC)

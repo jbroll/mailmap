@@ -139,6 +139,8 @@ class AnthropicProvider:
             raise ModelError(f"anthropic request failed: {e}") from e
         if msg.stop_reason == "refusal":
             raise ModelError("anthropic refused the request")
+        if msg.stop_reason == "max_tokens":
+            raise ModelError("anthropic answer truncated (max_tokens)")
         text = next((b.text for b in msg.content if b.type == "text"), "")
         try:
             return json.loads(text)
@@ -159,7 +161,7 @@ class OpenCodeProvider:
         self.session = f"mailmap-{uuid.uuid4().hex}"
 
     async def ask(
-        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 256
+        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 1024
     ) -> object:
         key = os.environ.get("OPENCODE_API_KEY")
         if not key:
@@ -182,13 +184,16 @@ class OpenCodeProvider:
                 headers={"Authorization": f"Bearer {key}", "x-opencode-session": self.session},
             )
             resp.raise_for_status()
-            text = resp.json()["choices"][0]["message"]["content"] or ""
+            choice = resp.json()["choices"][0]
+            text = choice["message"]["content"] or ""
         except (httpx.HTTPError, ValueError, LookupError, TypeError) as e:
             status = getattr(getattr(e, "response", None), "status_code", "")
             raise ModelError(f"opencode request failed: {type(e).__name__} {status} {e}") from e
         finally:
             if self.client is None:
                 await client.aclose()
+        if choice.get("finish_reason") == "length" or not text.strip():
+            raise ModelError("opencode answer truncated or empty (max_tokens)")
         try:
             return json.loads(text)
         except json.JSONDecodeError:

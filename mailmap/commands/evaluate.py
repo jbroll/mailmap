@@ -22,6 +22,16 @@ STAGES = ["rule", "correspondent", "model", "pipeline"]
 JUNK = "Junk"
 
 
+class _Replay:
+    def __init__(self, result=None, error: ModelError | None = None):
+        self.result, self.error = result, error
+
+    async def classify(self, inp, descriptions):
+        if self.error:
+            raise self.error
+        return self.result
+
+
 async def _score_row(
     ctx, h, subject: str, body: str, errors: list[str], durations: list[float]
 ) -> dict[str, str | None]:
@@ -30,16 +40,20 @@ async def _score_row(
     if h.from_addr in ctx.correspondents and h.from_addr not in ctx.aliases:
         answers["correspondent"] = KEEP
     start = time.perf_counter()
+    replay = _Replay()
     try:
-        result = await ctx.provider.classify(build_input(h, subject, body), ctx.tree.descriptions)
+        result = replay.result = await ctx.provider.classify(build_input(h, subject, body), ctx.tree.descriptions)
         durations.append(time.perf_counter() - start)
         filed = result.predicted_folder in ctx.tree.leaves and result.confidence >= ctx.min_confidence
         answers["model"] = result.predicted_folder if filed else KEEP
     except ModelError as e:
         durations.append(time.perf_counter() - start)
         errors.append(str(e))
+        replay.error = e
     with suppress(ModelError):
-        answers["pipeline"] = (await decide(h, subject, body, ctx, mode="daemon")).target
+        answers["pipeline"] = (
+            await decide(h, subject, body, replace(ctx, provider=replay), mode="daemon")
+        ).target
     return answers
 
 
@@ -82,7 +96,9 @@ async def eval_cmd(
         raise _exit(str(e)) from e
 
     with open(key, newline="", encoding="utf-8") as f:
-        labeled = [r for r in csv.DictReader(f) if r["label"].strip()]
+        all_rows = list(csv.DictReader(f))
+    labeled = [r for r in all_rows if r["label"].strip()]
+    unlabeled = len(all_rows) - len(labeled)
     valid = ctx.tree.leaves | {KEEP, JUNK}
     invalid = [r for r in labeled if r["label"].strip() not in valid]
     rows = [r for r in labeled if r["label"].strip() in valid]
@@ -140,6 +156,8 @@ async def eval_cmd(
 
     print("## Summary\n")
     print("\n".join(summary))
+    if unlabeled:
+        print(f"Unlabeled rows (skipped): {unlabeled}")
     if invalid:
         print("Invalid labels (skipped): " + ", ".join(
             f"{r['message_id']} ({r['label'].strip()})" for r in invalid))

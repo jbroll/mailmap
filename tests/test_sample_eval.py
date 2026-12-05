@@ -280,5 +280,22 @@ async def test_eval_sec_per_msg_times_only_the_model_stage_call(tmp_path, db, ca
     with patch("mailmap.commands.evaluate.time", fake_time):
         await run_eval(tmp_path, db, [("1", "Bulk.Promotions"), ("2", "Bulk.Promotions")],
                        {"1": "o@y.org", "2": "o@y.org"}, ctx=ctx)
-    assert ctx.provider.calls == 4
+    assert ctx.provider.calls == 2
     assert "| 2 | 1.00 | 1.00 | 1.00 | 1.00 | 0 |" in capsys.readouterr().out
+
+
+async def test_eval_reports_unlabeled_rows(tmp_path, db, capsys):
+    await run_eval(tmp_path, db, [("1", "Bulk.Events"), ("2", ""), ("3", "")], {"1": "ev@x.org"})
+    assert "Unlabeled rows (skipped): 2" in capsys.readouterr().out
+
+
+async def test_eval_no_unlabeled_line_when_all_labeled(tmp_path, db, capsys):
+    await run_eval(tmp_path, db, [("1", "Bulk.Events")], {"1": "ev@x.org"})
+    assert "Unlabeled" not in capsys.readouterr().out
+
+
+async def test_eval_model_error_not_retried_by_pipeline(tmp_path, db, capsys):
+    ctx = make_ctx(provider=FakeProvider(error=True))
+    await run_eval(tmp_path, db, [("1", "Bulk.Promotions")], {"1": "o@y.org"}, ctx=ctx)
+    assert ctx.provider.calls == 1
+    assert "Model errors: 1" in capsys.readouterr().out

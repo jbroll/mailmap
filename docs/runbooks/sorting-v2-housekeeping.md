@@ -49,22 +49,28 @@ Check: `mailmap correspondents` reports a count greater than 0. The daemon start
 
 ## 5. Answer key
 
+Steps 5 and 6 run on `gpu` with the "Running mailmap commands on `gpu`" form. The database there holds the correspondents and `rules.txt` is in place.
+
 1. Run `mailmap sample --total 300 --out key.csv`.
-2. Run `mailmap label --key key.csv`. Opus 5.5 fills the `label` and `reason` columns. The cost is about $5 for 300 messages at $4 / $20 per million input / output tokens. Re-run it after an interruption. It skips rows that already have a label.
+2. Run `mailmap label --key key.csv`. Opus 5.5 fills the `label` and `reason` columns. A 300-row run takes roughly 30-90 minutes and costs about $5, up to about $25 if thinking runs long, at $4 / $20 per million input / output tokens. Re-run it after an interruption or until it reports `failed 0`; it skips rows that already have a label. Label any rows still failing by hand.
 3. Store `key.csv` in `/var/lib/mailmap/`.
 
 ## 6. Eval and model choice
 
-1. Run `mailmap eval --key key.csv --disagreements disputes.csv` once. John reads the rows in `disputes.csv`, whose `reason` column holds Opus's explanation, and corrects wrong labels in `key.csv` by hand.
-2. Run and save the report:
+1. OpenCode key: it is stored in `pass` at `passwords/opencode-go/mailmap-k1`. Add `OPENCODE_API_KEY=<value>` to `secrets.env` at the repo root and redeploy so it lands in `/etc/mailmap.env`. Check: `mailmap eval --key key.csv --model opencode:deepseek-v4.1-flash` shows `errors 0` in its summary row.
+2. Pull the local models on `gpu`: `ollama pull qwen3:14b` and `ollama pull gemma4:12b`. Check: `ollama list` shows both.
+3. Run `mailmap eval --key key.csv --disagreements disputes-opus.csv` once. John reads the rows in `disputes-opus.csv`, whose `reason` column holds Opus's explanation, and corrects wrong labels in `key.csv` by hand.
+4. Run and save the report:
    ```bash
-   mailmap eval --key key.csv --model anthropic:claude-haiku-5-5 --model opencode:deepseek-v4.1-flash --model ollama:qwen3:14b --model ollama:gemma4:12b --disagreements disputes.csv
+   mailmap eval --key key.csv --model anthropic:claude-haiku-5-5 --model opencode:deepseek-v4.1-flash --model ollama:qwen3:14b --model ollama:gemma4:12b --disagreements disputes-models.csv
    ```
-   `opencode:` needs `OPENCODE_API_KEY` in `/etc/mailmap.env`.
-3. Set `[model] provider` to the provider of the model with the best accuracy and sec/msg in the summary table. `provider` accepts `ollama` or `anthropic`.
-4. Fix rules that the rule stage gets wrong, then run eval again.
+5. Apply the winner, the model with the best accuracy and sec/msg in the summary table:
+   - `ollama:<m>`: set `[model] provider = "ollama"` and `[ollama] model = "<m>"`.
+   - `anthropic:<m>`: set `[model] provider = "anthropic"` and `anthropic_model = "<m>"`.
+   - `opencode:<m>`: record it in the log and add a backlog item in `docs/backlog.md` for daemon support, since `provider` cannot be `opencode` yet.
+6. Fix rules that the rule stage gets wrong, then run eval again.
 
-Check: rule-stage accuracy is at least 95%. The report with one stage table per model and the summary is in the log. A `Model errors: N` line after the table means some model calls failed, and the model rows are incomplete.
+Check: rule-stage accuracy is at least 95%. The report with one stage table per model and the summary is in the log. A `Model errors: N` line after the table means some model calls failed, and the model rows are incomplete. An `Unlabeled rows (skipped): N` line means rows in `key.csv` still have no label.
 
 ## 7. Dry-run week: review and enable
 
