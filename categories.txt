@@ -1,91 +1,103 @@
 # Email Classification Categories
 # Format: Area.Leaf: Description
 #
-# Mail is filed only into leaves. Descriptions state what kind of mail belongs
-# in each leaf; the model reads them to choose a folder.
+# Mail is filed only into leaves. Each description says what belongs in the leaf
+# and where its nearest neighbors' mail goes instead. The model reads them to
+# choose a folder.
 
-ECCG.People: A real person writing about the Electric City Community Grocery
-cooperative development project. The sender is an individual using their own
-address, and the message is direct correspondence about planning, financing, or
-coordinating the co-op startup.
+ECCG.People: An individual writing from their own address about the Electric
+City Community Grocery co-op: planning, financing, organizing or coordinating its
+startup. A board or committee member sending to a group still counts. A message
+from the co-op's mailing list or newsletter tool goes to ECCG.Newsletters.
 
-ECCG.Security: A security action is required or has occurred on an account used
-for the ECCG project. Two-factor codes, login alerts, password resets, and
-suspicious activity warnings.
+ECCG.Security: Two-factor codes, login alerts, password resets and suspicious
+activity warnings for an account used for ECCG work. The same mail for John's own
+accounts goes to Accounts.Security.
 
-ECCG.Newsletters: Newsletters and announcements about the Electric City
-Community Grocery project or cooperative grocery work generally, delivered on an
-ongoing basis to people who subscribed.
+ECCG.Newsletters: Newsletters and announcements sent to a list about the co-op or
+about cooperative grocery work generally, including member updates from the
+co-op's own list. An individual writing directly goes to ECCG.People.
 
-ECCG.Notifications: Automated notices from the tools and services used to run the
-ECCG project, such as shared documents, calendars, task trackers, and the
-project's mail and file hosting.
+ECCG.Notifications: Automated notices from the tools that run the co-op project:
+shared documents, calendars, task trackers, mail and file hosting.
 
-RKRoll.Clients: Business correspondence with clients of RKRoll.com about their
-projects, work, and invoices, and mail about the company's standing,
-registration, or operations as a legal entity.
+RKRoll.Clients: Correspondence with RKRoll.com clients about their projects, work
+and invoices, and mail about the company as a legal entity: registration, taxes,
+filings, standing. A vendor's marketing to the company goes to Bulk.Promotions.
 
-RKRoll.Infra: Notices about the servers, domains, hosting, and DNS that RKRoll.com
-runs on. Renewals, outages, certificate expiry, and maintenance windows.
+RKRoll.Infra: Notices about the servers, domains, hosting and DNS that RKRoll.com
+runs on: renewals, outages, certificate expiry, maintenance windows, support
+replies from those providers. A hosting provider's invoice or receipt still
+belongs here; its marketing goes to Bulk.Promotions.
 
-RKRoll.GitHub: A software development event on a git hosting platform. Repository
-activity, pull requests, issues, CI results, or integrated security scanning.
+RKRoll.GitHub: Software development activity on a git hosting platform:
+repository activity, pull requests, issues, CI results, security scanning.
+Account security notices from the platform go to Accounts.Security.
 
-Civic.CleanTeam: Mail from the local volunteer clean-up group about its work days,
-schedules, and organizing.
+Civic.CleanTeam: Mail from the local volunteer clean-up group about its work
+days, schedules and organizing.
 
 Civic.ChangeMakers: Mail from the local civic group ChangeMakers about its
-meetings, projects, and organizing.
+meetings, projects and organizing.
 
-Civic.Otis4Mayor: Mail from or about the Otis for Mayor campaign. Campaign
-updates, volunteer calls, and events.
+Civic.Otis4Mayor: Mail from or about the Otis for Mayor campaign: updates,
+volunteer calls and events. Other campaigns' mail goes to Bulk.Promotions.
 
-Personal.People: A real person writing to you personally. The sender is an
-individual using their own email address and the message is direct human
-correspondence.
+Personal.People: Personal correspondence with an individual, kept after John has
+read it. A person writing from their own address about personal matters, family,
+friends or hobbies. Mail about the co-op goes to ECCG.People; mail from a
+community list goes to that community's folder.
 
-Personal.Healthcare: Communications from the formal medical system, such as
-doctors, hospitals, pharmacies, or health insurers, about your medical care, test
-results, or health coverage.
+Personal.Healthcare: The medical system writing about John's care or coverage:
+doctors, hospitals, dentists, pharmacies, health insurers. Appointment
+reminders, test results, portal messages and claims. A medical bill or payment
+receipt still belongs here.
 
-Personal.Travel: A trip you are taking has a confirmation or update. The email is
-tied to a specific journey: flights, accommodation, or ground transportation.
+Personal.Travel: Confirmation or update for a specific trip: flights,
+accommodation, rental cars, rail. A travel company's deals go to
+Bulk.Promotions.
 
-Personal.Career: An employment opportunity or career-development interaction.
-Recruiting outreach, interview scheduling, application status, and professional
-opportunity.
+Personal.Career: Employment and professional opportunities: recruiting outreach,
+interview scheduling, application status. Job-board digests and professional
+network notifications go to Bulk.Social.
 
-Personal.TwilightPark: Mail from or about the Twilight Park community. Association
-announcements, neighbors, and local news.
+Personal.TwilightPark: Mail from or about the Twilight Park community: the
+association, its committees, its mailing lists, and neighbors writing about park
+matters.
 
-Money.BankBills: From a financial institution about your money, and bills to pay.
-Banks, brokerages, tax preparers, and investment advisors, plus statements and
-bills from utilities and other providers.
+Money.BankBills: A financial institution or biller about John's money: bank and
+brokerage statements, balances, tax documents, shareholder votes, utility and
+other recurring bills. A bank's login or security alert goes to
+Accounts.Security; its marketing goes to Bulk.Promotions.
 
-Money.ReceiptsOrders: Payment has been received or is due, or an order is moving
-through fulfillment. Receipts, invoices, shipping confirmations, tracking
-updates, and delivery notifications.
+Money.ReceiptsOrders: A specific purchase or payment: receipts, invoices,
+order confirmations, shipping and delivery updates, donation receipts. Medical
+and hosting bills go to their own folders.
 
-Accounts.Security: A security action is required or has occurred. Two-factor codes,
-login alerts, password resets, and suspicious activity warnings. The email exists
-because account access is at stake.
+Accounts.Security: Account access is at stake: two-factor codes, sign-in alerts,
+new-device notices, password resets, suspicious activity warnings, from any
+company. This takes precedence over the sender's usual folder.
 
-Accounts.Services: An online platform notifying you about your account, such as
-status changes, billing cycles, policy updates, or service maintenance, and
-replies to support tickets you opened. The sender is a digital service provider
-managing an ongoing relationship.
+Accounts.Services: An online service about John's account with it: status
+changes, plan and billing-cycle notices, terms and privacy policy updates,
+service changes, data exports, replies to support tickets. Security notices go to
+Accounts.Security; the service's marketing goes to Bulk.Promotions; activity by
+other people goes to Bulk.Social.
 
-Bulk.Newsletters: You subscribed to receive this content on an ongoing basis. The
-email's purpose is to deliver information or perspective, not to sell or
-transact.
+Bulk.Newsletters: Content John subscribed to, sent to deliver information or a
+point of view: newsletters, digests, blog and Substack posts, project and forum
+announcements. When a message's main purpose is to sell, raise money or ask for
+a signature, it goes to Bulk.Promotions even if it reads like a newsletter.
 
-Bulk.Promotions: A company is offering you an incentive or requesting your
-feedback. Sales, discounts, loyalty rewards, review requests, and satisfaction
-surveys.
+Bulk.Promotions: Mail whose purpose is to get John to buy, give or act: sales,
+discounts, product launches, loyalty offers, review requests, surveys, and
+political campaign or advocacy fundraising and petition mail.
 
-Bulk.Social: A social or community platform is notifying you of activity on your
-account. The sender is the platform itself, not the person who triggered the
-event.
+Bulk.Social: A social or community platform reporting activity by other people:
+likes, comments, mentions, friend requests, group posts, forum replies,
+professional network updates. The platform's security notices go to
+Accounts.Security.
 
-Bulk.Events: A specific gathering is happening at a date and time, and you are
-being invited or updated. The email exists because of a scheduled occasion.
+Bulk.Events: An invitation to, or an update about, a specific gathering at a set
+date and time: tickets, registrations, class bookings, event reminders. A venue's
+season or sale announcement without a specific booking goes to Bulk.Promotions.

@@ -184,6 +184,14 @@ async def test_eval_coverage_and_accuracy(tmp_path, db, capsys):
     assert "| pipeline | Bulk.Events | 1 | 1.00 | 1.00 |" in out
 
 
+async def test_eval_correspondent_kept_in_inbox_counts_for_people_label(tmp_path, db, capsys):
+    ctx = make_ctx(tree=Tree({"Bulk.Events": "e", "Personal.People": "p"}))
+    await run_eval(tmp_path, db, [("1", "Personal.People")], {"1": "friend@x.org"}, ctx=ctx)
+    out = capsys.readouterr().out
+    assert "| correspondent | all | 1 | 1.00 | 1.00 |" in out
+    assert "| pipeline | all | 1 | 1.00 | 1.00 |" in out
+
+
 async def test_eval_model_error_is_unanswered(tmp_path, db, capsys):
     ctx = make_ctx(provider=FakeProvider(error=True))
     await run_eval(tmp_path, db, [("1", "Bulk.Events")], {"1": "o@y.org"}, ctx=ctx)

@@ -57,13 +57,18 @@ async def _score_row(
     return answers
 
 
+def _agrees(label: str, answer: str | None) -> bool:
+    # The daemon leaves a person's mail in INBOX; refile files it to a .People leaf later.
+    return answer == label or (answer == KEEP and label.endswith(".People"))
+
+
 def _fraction(num: int, den: int) -> str:
     return f"{num / den:.2f}" if den else "-"
 
 
 def _cov_acc(subset: list[tuple[str, dict[str, str | None]]], stage: str) -> tuple[str, str]:
     answered = [(lb, a[stage]) for lb, a in subset if a[stage] is not None]
-    right = sum(1 for lb, ans in answered if lb == ans)
+    right = sum(1 for lb, ans in answered if _agrees(lb, ans))
     return _fraction(len(answered), len(subset)), _fraction(right, len(answered))
 
 
@@ -177,7 +182,7 @@ def _write_disagreements(path: Path, fetched, answers_by_spec: dict[str, list[st
         for i, r in enumerate(key_rows):
             answers = {spec: a[i] for spec, a in answers_by_spec.items()}
             label = r["label"].strip()
-            if any(a is not None and a != label for a in answers.values()):
+            if any(a is not None and not _agrees(label, a) for a in answers.values()):
                 writer.writerow({
                     **{c: r.get(c, "") for c in columns[:6]},
                     "label": label,
