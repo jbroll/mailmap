@@ -11,7 +11,8 @@ from ..content import clean_email_content
 from ..headers import parse_headers
 from ..imap_client import ImapClient
 
-COLUMNS = ["message_id", "folder", "date", "from", "to", "list_id", "subject", "snippet", "label"]
+COLUMNS = ["message_id", "folder", "date", "from", "to", "list_id", "subject", "snippet", "label",
+           "reason"]
 
 
 def strata_sizes(counts: dict[str, int], total: int) -> dict[str, int]:
@@ -43,7 +44,7 @@ def sample_cmd(config: Config, total: int, out: Path, seed: int | None = None) -
                     "to": message.get("to", ""), "list_id": parse_headers(raw).list_id,
                     "subject": message.get("subject", ""),
                     "snippet": clean_email_content(message.get("body") or "")[:200],
-                    "label": "",
+                    "label": "", "reason": "",
                 })
     finally:
         client.disconnect()

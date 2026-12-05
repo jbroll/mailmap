@@ -3,7 +3,7 @@
 import json
 import os
 from dataclasses import dataclass, replace
-from typing import Protocol
+from typing import Any, Literal, Protocol
 
 import anthropic
 import httpx
@@ -23,6 +23,9 @@ _SCHEMA = {
 }
 
 
+Effort = Literal["low", "medium", "high"]
+
+
 class ModelError(Exception):
     pass
 
@@ -37,6 +40,10 @@ class ModelInput:
 
 
 class Provider(Protocol):
+    async def ask(
+        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 256
+    ) -> object: ...
+
     async def classify(
         self, inp: ModelInput, descriptions: dict[str, str]
     ) -> ClassificationResult: ...
@@ -81,18 +88,21 @@ class OllamaProvider:
     def __init__(self, cfg: OllamaConfig):
         self.cfg = cfg
 
-    async def classify(
-        self, inp: ModelInput, descriptions: dict[str, str]
-    ) -> ClassificationResult:
-        prompt = render_prompt(inp, descriptions)
+    async def ask(
+        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 256
+    ) -> object:
         try:
             async with OllamaClient(self.cfg) as client:
                 # qwen3 reasons at length unless told not to: ~60 s a call instead of ~2 s.
-                text = await client._generate(prompt, think=False, format=_SCHEMA)
-                data = client._parse_json(text)
+                text = await client._generate(prompt, think=False, format=schema)
+                return client._parse_json(text)
         except httpx.HTTPError as e:
             raise ModelError(f"ollama request failed: {type(e).__name__} {e}") from e
-        return _result(data, descriptions)
+
+    async def classify(
+        self, inp: ModelInput, descriptions: dict[str, str]
+    ) -> ClassificationResult:
+        return _result(await self.ask(render_prompt(inp, descriptions), _SCHEMA), descriptions)
 
 
 class AnthropicProvider:
@@ -106,9 +116,9 @@ class AnthropicProvider:
         self.client = client
         self.model = model or cfg.anthropic_model
 
-    async def classify(
-        self, inp: ModelInput, descriptions: dict[str, str]
-    ) -> ClassificationResult:
+    async def ask(
+        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 256
+    ) -> object:
         client = self.client
         if client is None:
             if not os.environ.get("ANTHROPIC_API_KEY"):
@@ -117,12 +127,12 @@ class AnthropicProvider:
         try:
             msg = await client.messages.create(
                 model=self.model,
-                max_tokens=256,
+                max_tokens=max_tokens,
                 output_config={
-                    "effort": "low",
-                    "format": {"type": "json_schema", "schema": _SCHEMA},
+                    "effort": effort,
+                    "format": {"type": "json_schema", "schema": schema},
                 },
-                messages=[{"role": "user", "content": render_prompt(inp, descriptions)}],
+                messages=[{"role": "user", "content": prompt}],
             )
         except anthropic.APIError as e:
             raise ModelError(f"anthropic request failed: {e}") from e
@@ -130,10 +140,14 @@ class AnthropicProvider:
             raise ModelError("anthropic refused the request")
         text = next((b.text for b in msg.content if b.type == "text"), "")
         try:
-            data = json.loads(text)
+            return json.loads(text)
         except json.JSONDecodeError:
-            data = None
-        return _result(data, descriptions)
+            return None
+
+    async def classify(
+        self, inp: ModelInput, descriptions: dict[str, str]
+    ) -> ClassificationResult:
+        return _result(await self.ask(render_prompt(inp, descriptions), _SCHEMA), descriptions)
 
 
 class OpenCodeProvider:
@@ -142,21 +156,21 @@ class OpenCodeProvider:
         self.model = model
         self.client = client
 
-    async def classify(
-        self, inp: ModelInput, descriptions: dict[str, str]
-    ) -> ClassificationResult:
+    async def ask(
+        self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 256
+    ) -> object:
         key = os.environ.get("OPENCODE_API_KEY")
         if not key:
             raise ModelError("OPENCODE_API_KEY is not set")
         body = {
             "model": self.model,
-            "messages": [{"role": "user", "content": render_prompt(inp, descriptions)}],
+            "messages": [{"role": "user", "content": prompt}],
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": "classification", "schema": _SCHEMA, "strict": True},
+                "json_schema": {"name": "classification", "schema": schema, "strict": True},
             },
-            "reasoning_effort": "low",
-            "max_tokens": 256,
+            "reasoning_effort": effort,
+            "max_tokens": max_tokens,
         }
         client = self.client or httpx.AsyncClient(timeout=60)
         try:
@@ -174,10 +188,14 @@ class OpenCodeProvider:
             if self.client is None:
                 await client.aclose()
         try:
-            data = json.loads(text)
+            return json.loads(text)
         except json.JSONDecodeError:
-            data = None
-        return _result(data, descriptions)
+            return None
+
+    async def classify(
+        self, inp: ModelInput, descriptions: dict[str, str]
+    ) -> ClassificationResult:
+        return _result(await self.ask(render_prompt(inp, descriptions), _SCHEMA), descriptions)
 
 
 def provider_from_spec(spec: str, config: Config) -> Provider:

@@ -1,0 +1,21 @@
+You label John's email for an answer key. Pick the single best choice below for the email.
+
+Choices:
+{choices_text}
+
+Use INBOX for a person writing to John or mail John must act on. Use a folder
+only when its description fits the reason the email was sent. Use Junk for spam,
+phishing or scams.
+
+Give a one-sentence reason.
+Respond with only a JSON object:
+{{"label": "ChoiceName", "reason": "one sentence"}}
+
+From: {from_addr}
+To: {to}
+Cc: {cc}
+Date: {date}
+List-Id: {list_id}
+Subject: {subject}
+Sender is a correspondent (John has written to them): {correspondent}
+Body: {body}

@@ -80,7 +80,7 @@ def test_sample_csv_columns(tmp_path):
     with open(out) as f:
         rows = list(csv.reader(f))
     assert rows[0] == ["message_id", "folder", "date", "from", "to", "list_id", "subject",
-                       "snippet", "label"] == COLUMNS
+                       "snippet", "label", "reason"] == COLUMNS
     assert len(rows[1][7]) == 200 and rows[1][5] == "lst.x" and rows[1][8] == ""
     assert {r[1] for r in rows[1:]} == {"INBOX", "Events"}
 

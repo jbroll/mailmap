@@ -15,6 +15,7 @@ from .imap_ops import (
     read_email_cmd,
 )
 from .init import init_folders_from_samples, run_init_folders
+from .label import label_cmd
 from .learn import learn_from_existing_folders, run_learn_folders
 from .refile import refile_folder
 from .sample import sample_cmd
@@ -45,6 +46,7 @@ __all__ = [
     "run_listener",
     # sample and eval
     "eval_cmd",
+    "label_cmd",
     "sample_cmd",
     # refile
     "refile_folder",

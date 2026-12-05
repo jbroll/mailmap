@@ -18,6 +18,7 @@ from .commands import (
     dedup_folders,
     delete_folder_cmd,
     eval_cmd,
+    label_cmd,
     list_categories_cmd,
     list_classifications,
     list_emails_cmd,
@@ -282,6 +283,13 @@ def build_parser() -> argparse.ArgumentParser:
     eval_parser.add_argument("--key", type=Path, required=True, help="Labeled CSV from sample")
     eval_parser.add_argument(
         "--provider", choices=["ollama", "anthropic"], help="Model provider for this run"
+    )
+
+    label_parser = subparsers.add_parser("label", help="Fill the empty labels of a key with a model")
+    add_common_args(label_parser)
+    label_parser.add_argument("--key", type=Path, required=True, help="CSV from sample")
+    label_parser.add_argument(
+        "--model", default="anthropic:claude-opus-5-5", help="Model spec provider:model"
     )
 
     # reset - Reset database
@@ -553,6 +561,13 @@ def _run_command(args, config: Config, db: Database) -> None:
     elif args.command == "eval":
         with db:
             asyncio.run(eval_cmd(config, db, args.key, args.provider))
+    elif args.command == "label":
+        with db:
+            counts = asyncio.run(label_cmd(config, db, args.key, args.model))
+        print(
+            f"labeled {counts['labeled']}, skipped {counts['skipped']} (already labeled), "
+            f"missing {counts['missing']}, failed {counts['failed']}"
+        )
     elif args.command == "embed":
         rebuild = getattr(args, "rebuild", False)
         seed_from_imap = getattr(args, "seed_from_imap", False)
