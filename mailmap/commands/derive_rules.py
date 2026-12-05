@@ -40,6 +40,9 @@ def _qualifying(
     found = []
     for value, rows in groups.items():
         target, top = Counter(r["label"].strip() for r in rows).most_common(1)[0]
+        # People mail must reach the correspondent stage, which keeps new mail in INBOX.
+        if target.endswith(".People"):
+            continue
         if len(rows) >= min_count and top / len(rows) >= min_agreement:
             found.append((kind, value, target, len(rows), top / len(rows)))
     return sorted(found, key=lambda c: -c[3])

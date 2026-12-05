@@ -17,6 +17,12 @@ def test_qualifying_from_rule():
     assert out[:2] == ["# n=6 agreement=1.00", "from a@x.org Bulk.Events"]
 
 
+def test_people_targets_never_proposed():
+    data = rows("a@x.org", "Personal.People", 6) + rows("b@x.org", "Personal.People", 6)
+    out = derive_lines(data, VALID | {"Personal.People"})
+    assert not any("Personal.People" in line for line in out)
+
+
 def test_group_under_min_count_skipped():
     out = derive_lines(rows("a@x.org", "Bulk.Events", 4), VALID)
     assert not any(line.startswith("from") for line in out)
