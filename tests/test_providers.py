@@ -184,15 +184,21 @@ def reply(content: str):
 async def test_opencode_request_and_parse(monkeypatch):
     monkeypatch.setenv("OPENCODE_API_KEY", "k")
     seen = {}
+    sessions: list[str | None] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["url"] = str(request.url)
         seen["auth"] = request.headers["authorization"]
+        sessions.append(request.headers.get("x-opencode-session"))
         seen["body"] = json.loads(request.content)
         return reply('{"predicted_folder": "Bulk.Events", "confidence": 0.9}')
 
-    r = await opencode(handler).classify(INP, DESC)
+    provider = opencode(handler)
+    r = await provider.classify(INP, DESC)
+    await provider.classify(INP, DESC)
     assert (r.predicted_folder, r.confidence) == ("Bulk.Events", 0.9)
+    assert sessions[0] and sessions[0].startswith("mailmap-")
+    assert sessions[0] == sessions[1]
     assert seen["url"] == "http://oc/v1/chat/completions"
     assert seen["auth"] == "Bearer k"
     body = seen["body"]

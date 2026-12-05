@@ -2,6 +2,7 @@
 
 import json
 import os
+import uuid
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol
 
@@ -155,6 +156,7 @@ class OpenCodeProvider:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.client = client
+        self.session = f"mailmap-{uuid.uuid4().hex}"
 
     async def ask(
         self, prompt: str, schema: dict[str, Any], *, effort: Effort = "low", max_tokens: int = 256
@@ -177,7 +179,7 @@ class OpenCodeProvider:
             resp = await client.post(
                 f"{self.base_url}/chat/completions",
                 json=body,
-                headers={"Authorization": f"Bearer {key}"},
+                headers={"Authorization": f"Bearer {key}", "x-opencode-session": self.session},
             )
             resp.raise_for_status()
             text = resp.json()["choices"][0]["message"]["content"] or ""

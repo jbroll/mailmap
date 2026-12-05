@@ -23,17 +23,20 @@ JUNK = "Junk"
 
 
 async def _score_row(
-    ctx, h, subject: str, body: str, errors: list[str]
+    ctx, h, subject: str, body: str, errors: list[str], durations: list[float]
 ) -> dict[str, str | None]:
     answers: dict[str, str | None] = dict.fromkeys(STAGES)
     answers["rule"] = ctx.rules.match(h)
     if h.from_addr in ctx.correspondents and h.from_addr not in ctx.aliases:
         answers["correspondent"] = KEEP
+    start = time.perf_counter()
     try:
         result = await ctx.provider.classify(build_input(h, subject, body), ctx.tree.descriptions)
+        durations.append(time.perf_counter() - start)
         filed = result.predicted_folder in ctx.tree.leaves and result.confidence >= ctx.min_confidence
         answers["model"] = result.predicted_folder if filed else KEEP
     except ModelError as e:
+        durations.append(time.perf_counter() - start)
         errors.append(str(e))
     with suppress(ModelError):
         answers["pipeline"] = (await decide(h, subject, body, ctx, mode="daemon")).target
@@ -113,17 +116,15 @@ async def eval_cmd(
         junk_filed = 0
         model_errors: list[str] = []
         model_answers: list[str | None] = []
-        seconds = 0.0
+        durations: list[float] = []
         for r, h, subject, body in fetched:
-            start = time.perf_counter()
-            answers = await _score_row(model_ctx, h, subject, body, model_errors)
-            seconds += time.perf_counter() - start
+            answers = await _score_row(model_ctx, h, subject, body, model_errors, durations)
             label = r["label"].strip()
             if label == JUNK:
                 junk_filed += answers["pipeline"] not in (None, KEEP)
             else:
                 scored.append((label, answers))
-                model_answers.append(answers["model"])
+            model_answers.append(answers["model"])
         answers_by_spec[spec] = model_answers
 
         print(f"## {spec}\n")
@@ -133,7 +134,7 @@ async def eval_cmd(
             print(f"Model errors: {len(model_errors)} (first: {model_errors[0]})")
         print()
         coverage, accuracy = _cov_acc(scored, "model")
-        sec = f"{seconds / len(fetched):.2f}" if fetched else "-"
+        sec = f"{sum(durations) / len(durations):.2f}" if durations else "-"
         summary.append(f"| {spec} | {len(scored)} | {coverage} | {accuracy} "
                        f"| {_cov_acc(scored, 'pipeline')[1]} | {sec} | {len(model_errors)} |")
 
@@ -150,7 +151,7 @@ async def eval_cmd(
 
 
 def _write_disagreements(path: Path, fetched, answers_by_spec: dict[str, list[str | None]]) -> None:
-    key_rows = [r for r, *_ in fetched if r["label"].strip() != JUNK]
+    key_rows = [r for r, *_ in fetched]
     columns = ["message_id", "folder", "from", "subject", "label", "reason", *answers_by_spec]
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, columns)

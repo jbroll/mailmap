@@ -238,13 +238,14 @@ async def test_eval_two_models_tables_summary_and_one_fetch(tmp_path, db, capsys
 async def test_eval_disagreements_csv(tmp_path, db):
     out = tmp_path / "d.csv"
     specs = {"a:x": FakeProvider("Bulk.Promotions"), "b:y": FakeProvider(error=True)}
-    await run_eval(tmp_path, db, [("1", "Bulk.Promotions"), ("2", "Bulk.Events")],
-                   {"1": "o@y.org", "2": "o@y.org"}, models=["a:x", "b:y"], specs=specs,
-                   disagreements=out)
+    await run_eval(tmp_path, db, [("1", "Bulk.Promotions"), ("2", "Bulk.Events"), ("3", "Junk")],
+                   {"1": "o@y.org", "2": "o@y.org", "3": "o@y.org"}, models=["a:x", "b:y"],
+                   specs=specs, disagreements=out)
     with open(out, newline="") as f:
         rows = list(csv.DictReader(f))
-    assert [r["message_id"] for r in rows] == ["2"]
+    assert [r["message_id"] for r in rows] == ["2", "3"]
     assert rows[0]["a:x"] == "Bulk.Promotions" and rows[0]["b:y"] == ""
+    assert rows[1]["label"] == "Junk" and rows[1]["a:x"] == "Bulk.Promotions"
     assert list(rows[0])[:6] == ["message_id", "folder", "from", "subject", "label", "reason"]
 
 
@@ -263,3 +264,21 @@ async def test_eval_bad_spec_exits_before_imap(tmp_path, db):
          patch("mailmap.commands.evaluate.ImapClient") as imap, pytest.raises(SystemExit):
         await eval_cmd(make_config(tmp_path), db, key, ["haiku"])
     imap.assert_not_called()
+
+
+async def test_eval_sec_per_msg_times_only_the_model_stage_call(tmp_path, db, capsys):
+    clock = [0.0]
+
+    class SlowProvider(FakeProvider):
+        async def classify(self, inp, descriptions):
+            clock[0] += 1.0
+            return await super().classify(inp, descriptions)
+
+    fake_time = MagicMock()
+    fake_time.perf_counter.side_effect = lambda: clock[0]
+    ctx = make_ctx(provider=SlowProvider("Bulk.Promotions"))
+    with patch("mailmap.commands.evaluate.time", fake_time):
+        await run_eval(tmp_path, db, [("1", "Bulk.Promotions"), ("2", "Bulk.Promotions")],
+                       {"1": "o@y.org", "2": "o@y.org"}, ctx=ctx)
+    assert ctx.provider.calls == 4
+    assert "| 2 | 1.00 | 1.00 | 1.00 | 1.00 | 0 |" in capsys.readouterr().out

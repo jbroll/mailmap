@@ -50,7 +50,7 @@ Check: `mailmap correspondents` reports a count greater than 0. The daemon start
 ## 5. Answer key
 
 1. Run `mailmap sample --total 300 --out key.csv`.
-2. Run `mailmap label --key key.csv`. Opus 5.5 fills the `label` and `reason` columns, about $5. Re-run it after an interruption. It skips rows that already have a label.
+2. Run `mailmap label --key key.csv`. Opus 5.5 fills the `label` and `reason` columns. The cost is about $5 for 300 messages at $4 / $20 per million input / output tokens. Re-run it after an interruption. It skips rows that already have a label.
 3. Store `key.csv` in `/var/lib/mailmap/`.
 
 ## 6. Eval and model choice

@@ -196,7 +196,7 @@ A model spec is `provider:model`, split on the first `:`. Providers are `anthrop
 mailmap eval --key key.csv --model anthropic:claude-haiku-5-5 --model ollama:qwen3:14b --disagreements disputes.csv
 ```
 
-`--disagreements` writes the rows where any model's answer differs from the label, one column per model.
+`--disagreements` writes the rows where any model's answer differs from the label, Junk rows included, one column per model.
 
 `refile --folder INBOX` ignores `enabled` and moves correspondent mail older than `refile_keep_days` (30) out of INBOX into `ECCG.People` or `Personal.People`. Run it with `--dry-run` first.
 
