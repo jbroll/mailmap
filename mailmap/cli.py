@@ -17,6 +17,7 @@ from .commands import (
     create_folder_cmd,
     dedup_folders,
     delete_folder_cmd,
+    derive_rules_cmd,
     eval_cmd,
     label_cmd,
     list_categories_cmd,
@@ -296,6 +297,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--model", default="anthropic:claude-opus-5-5", help="Model spec provider:model"
     )
 
+    derive_parser = subparsers.add_parser(
+        "derive-rules", help="Print sender rules a labeled key supports and rules it contradicts"
+    )
+    add_common_args(derive_parser)
+    derive_parser.add_argument("--key", type=Path, required=True, help="Labeled CSV from sample")
+    derive_parser.add_argument("--min-count", type=int, default=5, help="Rows a group needs (default: 5)")
+    derive_parser.add_argument(
+        "--min-agreement", type=float, default=0.95,
+        help="Share of a group's rows with its top label (default: 0.95)",
+    )
+    derive_parser.add_argument(
+        "--rules", type=Path, help="Rules file to check against the key (default: [sorting] rules_file)"
+    )
+
     # reset - Reset database
     reset_parser = subparsers.add_parser("reset", help="Delete database and start fresh")
     add_common_args(reset_parser)
@@ -572,6 +587,10 @@ def _run_command(args, config: Config, db: Database) -> None:
             f"labeled {counts['labeled']}, skipped {counts['skipped']} (already labeled), "
             f"missing {counts['missing']}, failed {counts['failed']}"
         )
+    elif args.command == "derive-rules":
+        print("\n".join(
+            derive_rules_cmd(config, args.key, args.min_count, args.min_agreement, args.rules)
+        ))
     elif args.command == "embed":
         rebuild = getattr(args, "rebuild", False)
         seed_from_imap = getattr(args, "seed_from_imap", False)

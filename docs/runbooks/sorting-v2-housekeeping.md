@@ -69,7 +69,7 @@ Steps 5 and 6 run on `gpu` with the "Running mailmap commands on `gpu`" form. Th
    - `ollama:<m>`: set `[model] provider = "ollama"` and `[ollama] model = "<m>"`.
    - `anthropic:<m>`: set `[model] provider = "anthropic"` and `anthropic_model = "<m>"`.
    - `opencode:<m>`: record it in the log and add a backlog item in `docs/backlog.md` for daemon support, since `provider` cannot be `opencode` yet.
-6. Fix rules that the rule stage gets wrong, then run eval again.
+6. Run `mailmap derive-rules --key key.csv --rules rules.txt` on the corrected key. Copy the qualifying rules (the lines without `#`) into `rules.txt`, and fix or delete each rule printed as `# contradicted:`. Then run eval again.
 
 Check: rule-stage accuracy is at least 95%. The report with one stage table per model and the summary is in the log. A `Model errors: N` line after the table means some model calls failed, and the model rows are incomplete. An `Unlabeled rows (skipped): N` line means rows in `key.csv` still have no label.
 

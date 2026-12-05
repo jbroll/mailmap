@@ -3,6 +3,7 @@
 from .classify import bulk_classify, run_bulk_classify, transfer_emails
 from .correspondents import correspondents_cmd
 from .daemon import EmailProcessor, run_daemon, run_listener
+from .derive_rules import derive_rules_cmd
 from .embed import run_embed_command
 from .evaluate import eval_cmd
 from .imap_ops import (
@@ -46,6 +47,7 @@ __all__ = [
     "run_listener",
     # sample and eval
     "eval_cmd",
+    "derive_rules_cmd",
     "label_cmd",
     "sample_cmd",
     # refile

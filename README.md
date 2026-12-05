@@ -187,8 +187,11 @@ mailmap refile --folder OLD [--dry-run] [--limit N] [--rate-limit SECS]  # Run t
 mailmap correspondents              # Rebuild the correspondent list from the Sent folder
 mailmap sample --total N --out key.csv   # Stratified sample as a CSV to label by hand
 mailmap label --key key.csv [--model anthropic:claude-opus-5-5]   # Fill empty labels with a model; resumes where it stopped
+mailmap derive-rules --key key.csv [--min-count 5] [--min-agreement 0.95] [--rules rules.txt]   # Print rules the key supports and existing rules it contradicts
 mailmap eval --key key.csv [--model SPEC ...] [--disagreements out.csv]   # Per-stage coverage and accuracy per model, plus a summary
 ```
+
+`derive-rules` groups the key's labeled rows by List-Id, From address and From domain, and prints a `rules.txt` line for each group with at least `--min-count` rows whose most common label covers at least `--min-agreement` of them. Each line follows a `# n=<rows> agreement=<0.xx>` comment. Order is `list_id`, `from`, `domain`, each by row count descending. Junk and unlabeled rows are ignored, and labels that are not leaves of the category tree or `INBOX` are skipped and counted in the last line. A domain rule needs at least 2 distinct From addresses and is left out when the group's address and list_id rules already cover all its rows with the same target. With `--rules` (default: `[sorting] rules_file`, when it exists) it also prints `# contradicted: <rule>  n=<rows> agreement=<0.xx> key says <label>` for each existing rule that matches at least `--min-count` key rows with fewer than `--min-agreement` of them carrying its target. It never writes `rules.txt`.
 
 A model spec is `provider:model`, split on the first `:`. Providers are `anthropic` (`ANTHROPIC_API_KEY`), `ollama` (`[ollama] base_url`) and `opencode` (`OPENCODE_API_KEY`, `[model] opencode_base_url`). Without `--model`, `eval` uses `[model] provider`.
 
