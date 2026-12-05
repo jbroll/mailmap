@@ -6,46 +6,47 @@ These are the one-time steps that move the mailbox to the sorting v2 folder tree
 
 1. Create a key in the Anthropic Console for mailmap.
 2. Store it as `pass` entry `passwords/anthropic/mailmap-k1`.
-3. Add `ANTHROPIC_API_KEY=<value>` to `secrets.env` at the repo root, next to the IMAP credentials. deploy.sh installs that file as `/etc/mailmap.env` on `gpu`; local runs load it too.
+3. Add `ANTHROPIC_API_KEY=<value>` to `secrets.env` at the repo root, next to the IMAP credentials. deploy.sh installs that file as `/etc/mailmap.env` on `gpu`; local runs load it too. Write plain `KEY=value` lines: the runit run script skips lines that start with `export`.
 
-Check: `systemctl show mailmap -p Environment` on `gpu` does not show the key. The daemon log shows no `ANTHROPIC_API_KEY` error once `provider = "anthropic"`.
+Check: after the deploy in step 3, `sudo awk -F= '/^[A-Z]/{print $1}' /etc/mailmap.env` on `gpu` lists the key's name.
 
 ## Running mailmap commands on `gpu`
 
-Run every `mailmap` command from `/var/lib/mailmap` with `/etc/mailmap.env` loaded and the config path given:
+`gpu` runs Void Linux with runit: the service is `/etc/sv/mailmap`, controlled with `sudo sv status|restart|stop mailmap`, logging to `/var/log/mailmap/current`. `/etc/mailmap.env` is readable by root only, so commands load it under sudo and run mailmap as `john` from `/var/lib/mailmap`:
 
 ```bash
-cd /var/lib/mailmap
-set -a; . /etc/mailmap.env; set +a
-mailmap <command> --config /etc/mailmap/config.toml ...
+sudo sh -c 'set -a; . /etc/mailmap.env; set +a; cd /var/lib/mailmap && exec chpst -u john:john /usr/local/bin/mailmap <command> --config /etc/mailmap/config.toml ...'
 ```
 
-`rules_file`, `log_file`, `categories_file` and the database path are relative and resolve from that directory. Run elsewhere, `refile` finds no `rules.txt` and moves everything on model answers. Commands below are written as `mailmap <command> ...` and use this form, with `--config /etc/mailmap/config.toml` added after the command name.
+`rules_file`, `log_file`, `categories_file` and the database path are relative and resolve from `/var/lib/mailmap`. Run elsewhere, `refile` finds no `rules.txt` and moves everything on model answers. Commands below are written as `mailmap <command> ...` and use this form.
 
-## 2. Config on `gpu`
+Commands that only read mail (`sample`, `label`, `eval`, `correspondents`) also run from a laptop checkout: a directory holding a copy of the deployed `config.toml` (with `[ollama] base_url` pointing at a tunnel such as `ssh -L 11435:localhost:11434 gpu`), `categories.txt` and `rules.txt`, with `secrets.env` loaded.
 
-1. In `/etc/mailmap/config.toml`, fill in the following:
-   - `[sorting] aliases` with John's own addresses. Leave out `rkroll@rkroll.com`, which is Rachel Roll's address.
+## 2. Config
+
+1. Edit `config.toml` at the repo root, which is gitignored. Every deploy copies it to `/etc/mailmap/config.toml` and replaces what was there, so never edit the copy on `gpu`. Fill in:
+   - `[ollama] base_url = "http://localhost:11434"`. Ollama on `gpu` listens on localhost only.
+   - `[sorting] aliases` with John's own addresses: the From addresses in Sent. Leave out `rkroll@rkroll.com`, which is Rachel Roll's address.
    - `sent_folder`, set to the Sent folder name shown by `mailmap folders`.
    - `enabled = []`.
-   - The `[refile.map]` block from `config.example.toml`.
+   - The `[model]` and `[refile.map]` blocks from `config.example.toml`.
 
-Check: `/etc/mailmap/config.toml` exists on `gpu`. The old unit read `./config.toml` from its working directory, and a missing file at the new path makes the new unit crash-loop.
+Check: `config.toml` has `[sorting]`, `[model]` and `[refile.map]`.
 
 ## 3. Deploy in dry-run
 
-1. Stop the old daemon: `sudo systemctl stop mailmap`. It moves mail with no dry-run, so it must not see the new folder names.
-2. Install the repo's `categories.txt` (23 leaves, one description each) in `/var/lib/mailmap/`. The new daemon exits at startup unless `ECCG.People` and `Personal.People` are leaves.
-3. Deploy. `deploy.conf` runs `daemon --config /etc/mailmap/config.toml --move --dry-run`.
+1. Stop any old daemon: `sudo sv stop mailmap` if `/etc/sv/mailmap` exists. An old daemon moves mail with no dry-run, so it must not see the new folder names.
+2. Deploy from the repo root with the sudo window open on `gpu`: `deploy.sh init` the first time, `deploy.sh update` after. `deploy.conf` runs `daemon --config /etc/mailmap/config.toml --move --dry-run`. The daemon restarts every two seconds until step 3.3, logging `Category tree is missing the required leaf: ECCG.People`.
+3. Copy the repo's `categories.txt` (23 leaves, one description each) to `gpu:/var/lib/mailmap/`, which `john` owns.
 
-Check: `systemctl status mailmap` shows the service running with `--move --dry-run`.
+Check: `sudo sv status mailmap` shows `run` with a growing uptime; `/var/log/mailmap/current` shows `Monitoring 1 folders with IDLE: INBOX`; `/etc/sv/mailmap/run` ends with `daemon --config /etc/mailmap/config.toml --move --dry-run`.
 
 ## 4. Data files on `gpu`
 
-1. Draft `rules.txt` from a sender survey: the top sender domains and List-Ids per old folder, read through the read-only mailbox MCP or `mailmap emails`. Cover at least the domains behind about 85% of the volume.
+1. Draft `rules.txt` from a sender survey: the From domain and List-Id of every message in the old folders, ranked by volume. Write rules for bulk and automated senders only. Personal mail domains (gmail, yahoo, verizon, aol, outlook, roadrunner) and the co-op domains get no domain rule, because rules run before the correspondent stage. Keep it as `rules.txt` at the repo root and copy it to `gpu:/var/lib/mailmap/rules.txt` and `sudo sv restart mailmap`.
 2. Run `mailmap correspondents`.
 
-Check: `mailmap correspondents` reports a count greater than 0. The daemon starts without exiting on rules or `enabled` errors.
+Check: `mailmap correspondents` reports a count greater than 0. After the restart the log shows no `Rules file rules.txt not found` line and the daemon keeps running.
 
 ## 5. Answer key
 
@@ -106,4 +107,9 @@ Delete each old folder once `mailmap emails --folder X` shows it empty.
 | Date | Step | Values and results |
 |---|---|---|
 | 2026-12-04 | 1.2 | Key stored at `passwords/anthropic/mailmap-k1`. |
-| 2026-12-04 | 1.3 | `.env.production` merged into `secrets.env` (IMAP username and password) and deleted. `ANTHROPIC_API_KEY` not yet added. |
+| 2026-12-04 | 1.3 | `.env.production` merged into `secrets.env` (IMAP username and password) and deleted. `ANTHROPIC_API_KEY` and `OPENCODE_API_KEY` added; `export` prefixes removed so runit loads them. |
+| 2026-12-04 | 2 | Sent From addresses: `john@rkroll.com` 863, `j.b.roll@outlook.com` 131. `aliases` set to those two, `sent_folder = "Sent"`, `[ollama] base_url = "http://localhost:11434"`, `[model] provider = "ollama"`, `[refile.map]` from `config.example.toml`. |
+| 2026-12-04 | 3 | No old daemon on `gpu` (`/etc/sv/mailmap` absent). `deploy.sh init` completed (modules `binary_service firewall`). `categories.txt` copied; `sv status` shows `run`, log shows `Monitoring 1 folders with IDLE: INBOX`, run script ends `--move --dry-run`. `/etc/mailmap.env` holds the four keys. |
+| 2026-12-04 | 4.1 | Survey of 6,455 messages in 22 old folders. `rules.txt` (repo root, 86 rules) matches 3,526 (55%); the rest is personal mail from gmail, yahoo, verizon, aol and other mailbox domains, left to the correspondent stage. Copied to `gpu:/var/lib/mailmap/rules.txt`; `sv restart` pending a sudo window. |
+| 2026-12-04 | 4.2 | `mailmap correspondents`: 1,718 addresses upserted, 302 distinct correspondents. |
+| 2026-12-04 | 5.1 | Run from a laptop checkout with the deployed config. `sample --total 300` wrote 342 rows to `key.csv`. |
