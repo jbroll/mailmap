@@ -17,10 +17,11 @@ TREE = Tree({"Bulk.Events": "events", "Bulk.Promotions": "promos"})
 
 class FakeAsk:
     def __init__(self, answers):
-        self.answers, self.prompts, self.kwargs = list(answers), [], []
+        self.answers, self.prompts, self.kwargs, self.schemas = list(answers), [], [], []
 
     async def ask(self, prompt, schema, **kw):
         self.prompts.append(prompt)
+        self.schemas.append(schema)
         self.kwargs.append(kw)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
@@ -92,6 +93,8 @@ async def test_label_call_settings_and_prompt(tmp_path):
     p = provider.prompts[0]
     assert "Junk: spam, phishing or scams" in p and "ev@x.org" in p and "body text" in p
     assert "Bulk.Events: events" in p and "INBOX:" in p
+    enum = provider.schemas[0]["properties"]["label"]["enum"]
+    assert set(enum) == {"Bulk.Events", "Bulk.Promotions", "INBOX", "Junk"}
 
 
 async def test_invalid_label_left_empty_with_reason(tmp_path):

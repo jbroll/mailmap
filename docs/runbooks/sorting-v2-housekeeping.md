@@ -43,7 +43,7 @@ Check: `sudo sv status mailmap` shows `run` with a growing uptime; `/var/log/mai
 
 ## 4. Data files on `gpu`
 
-1. Draft `rules.txt` from a sender survey: the From domain and List-Id of every message in the old folders, ranked by volume. Write rules for bulk and automated senders only. Personal mail domains (gmail, yahoo, verizon, aol, outlook, roadrunner) and the co-op domains get no domain rule, because rules run before the correspondent stage. Keep it as `rules.txt` at the repo root and copy it to `gpu:/var/lib/mailmap/rules.txt` and `sudo sv restart mailmap`.
+1. Draft `rules.txt` from a sender survey: the From domain and List-Id of every message in the old folders, ranked by volume. Write rules for bulk and automated senders with 15 or more messages; the model sorts smaller senders. Personal mail domains (gmail, yahoo, verizon, aol, outlook, roadrunner) and the co-op domains get no domain rule, because rules run before the correspondent stage. Keep it as `rules.txt` at the repo root and copy it to `gpu:/var/lib/mailmap/rules.txt` and `sudo sv restart mailmap`.
 2. Run `mailmap correspondents`.
 
 Check: `mailmap correspondents` reports a count greater than 0. After the restart the log shows no `Rules file rules.txt not found` line and the daemon keeps running.
@@ -110,6 +110,6 @@ Delete each old folder once `mailmap emails --folder X` shows it empty.
 | 2026-12-04 | 1.3 | `.env.production` merged into `secrets.env` (IMAP username and password) and deleted. `ANTHROPIC_API_KEY` and `OPENCODE_API_KEY` added; `export` prefixes removed so runit loads them. |
 | 2026-12-04 | 2 | Sent From addresses: `john@rkroll.com` 863, `j.b.roll@outlook.com` 131. `aliases` set to those two, `sent_folder = "Sent"`, `[ollama] base_url = "http://localhost:11434"`, `[model] provider = "ollama"`, `[refile.map]` from `config.example.toml`. |
 | 2026-12-04 | 3 | No old daemon on `gpu` (`/etc/sv/mailmap` absent). `deploy.sh init` completed (modules `binary_service firewall`). `categories.txt` copied; `sv status` shows `run`, log shows `Monitoring 1 folders with IDLE: INBOX`, run script ends `--move --dry-run`. `/etc/mailmap.env` holds the four keys. |
-| 2026-12-04 | 4.1 | Survey of 6,455 messages in 22 old folders. `rules.txt` (repo root, 86 rules) matches 3,526 (55%); the rest is personal mail from gmail, yahoo, verizon, aol and other mailbox domains, left to the correspondent stage. Copied to `gpu:/var/lib/mailmap/rules.txt`; `sv restart` pending a sudo window. |
+| 2026-12-04 | 4.1 | Survey of 6,455 messages in 22 old folders. A first draft of 86 rules matched 55%, with 39 rules matching fewer than 15 messages each. Trimmed to 44 rules (senders with 15 or more messages), matching 3,104 (48%). Most of the rest is personal mail from gmail, yahoo, verizon, aol and other mailbox domains, left to the correspondent stage. Copied to `gpu:/var/lib/mailmap/rules.txt`; `sv restart` pending a sudo window. |
 | 2026-12-04 | 4.2 | `mailmap correspondents`: 1,718 addresses upserted, 302 distinct correspondents. |
 | 2026-12-04 | 5.1 | Run from a laptop checkout with the deployed config. `sample --total 300` wrote 342 rows to `key.csv`. |

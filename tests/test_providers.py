@@ -12,13 +12,13 @@ from mailmap.config import Config, ImapConfig, ModelConfig, OllamaConfig
 from mailmap.headers import Headers
 from mailmap.llm import OllamaClient
 from mailmap.providers import (
-    _SCHEMA,
     AnthropicProvider,
     ModelError,
     ModelInput,
     OllamaProvider,
     OpenCodeProvider,
     build_input,
+    classify_schema,
     make_provider,
     normalize_choice,
     provider_from_spec,
@@ -81,6 +81,11 @@ def test_make_provider_selects_and_rejects():
         make_provider(cfg)
 
 
+def test_classify_schema_limits_the_answer_to_the_choices():
+    enum = classify_schema(DESC)["properties"]["predicted_folder"]["enum"]
+    assert enum == ["Bulk.Events", "INBOX"]
+
+
 async def test_anthropic_request_shape():
     fake = fake_client()
     r = await AnthropicProvider(ModelConfig(), client=fake).classify(INP, DESC)
@@ -104,7 +109,7 @@ async def test_anthropic_max_tokens_raises():
     fake = fake_client()
     fake.messages.create.return_value = msg("max_tokens", '{"label": "Jun')
     with pytest.raises(ModelError, match="truncated"):
-        await AnthropicProvider(ModelConfig(), client=fake).ask("p", _SCHEMA)
+        await AnthropicProvider(ModelConfig(), client=fake).ask("p", classify_schema(DESC))
 
 
 async def test_anthropic_refusal_raises():
@@ -133,7 +138,7 @@ async def test_ollama_uses_same_prompt():
     gen = AsyncMock(return_value='{"predicted_folder": "inbox", "confidence": 0.7}')
     with patch.object(OllamaClient, "_generate", gen):
         r = await OllamaProvider(OllamaConfig()).classify(INP, DESC)
-    gen.assert_awaited_once_with(render_prompt(INP, DESC), think=False, format=_SCHEMA)
+    gen.assert_awaited_once_with(render_prompt(INP, DESC), think=False, format=classify_schema(DESC))
     assert r.predicted_folder == "INBOX" and r.confidence == 0.7
 
 
@@ -217,7 +222,7 @@ async def test_opencode_request_and_parse(monkeypatch):
     assert body["messages"] == [{"role": "user", "content": render_prompt(INP, DESC)}]
     assert body["response_format"] == {
         "type": "json_schema",
-        "json_schema": {"name": "classification", "schema": _SCHEMA, "strict": True},
+        "json_schema": {"name": "classification", "schema": classify_schema(DESC), "strict": True},
     }
 
 

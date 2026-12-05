@@ -16,12 +16,16 @@ from .llm import ClassificationResult, OllamaClient, load_prompt
 
 INBOX_DESCRIPTION = "A person writing to John, or mail John must act on."
 
-_SCHEMA = {
-    "type": "object",
-    "properties": {"predicted_folder": {"type": "string"}, "confidence": {"type": "number"}},
-    "required": ["predicted_folder", "confidence"],
-    "additionalProperties": False,
-}
+def classify_schema(descriptions: dict[str, str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "predicted_folder": {"type": "string", "enum": [*descriptions, "INBOX"]},
+            "confidence": {"type": "number"},
+        },
+        "required": ["predicted_folder", "confidence"],
+        "additionalProperties": False,
+    }
 
 
 Effort = Literal["low", "medium", "high"]
@@ -103,7 +107,8 @@ class OllamaProvider:
     async def classify(
         self, inp: ModelInput, descriptions: dict[str, str]
     ) -> ClassificationResult:
-        return _result(await self.ask(render_prompt(inp, descriptions), _SCHEMA), descriptions)
+        answer = await self.ask(render_prompt(inp, descriptions), classify_schema(descriptions))
+        return _result(answer, descriptions)
 
 
 class AnthropicProvider:
@@ -151,7 +156,8 @@ class AnthropicProvider:
     async def classify(
         self, inp: ModelInput, descriptions: dict[str, str]
     ) -> ClassificationResult:
-        return _result(await self.ask(render_prompt(inp, descriptions), _SCHEMA), descriptions)
+        answer = await self.ask(render_prompt(inp, descriptions), classify_schema(descriptions))
+        return _result(answer, descriptions)
 
 
 class OpenCodeProvider:
@@ -203,7 +209,8 @@ class OpenCodeProvider:
     async def classify(
         self, inp: ModelInput, descriptions: dict[str, str]
     ) -> ClassificationResult:
-        return _result(await self.ask(render_prompt(inp, descriptions), _SCHEMA), descriptions)
+        answer = await self.ask(render_prompt(inp, descriptions), classify_schema(descriptions))
+        return _result(answer, descriptions)
 
 
 def provider_from_spec(spec: str, config: Config) -> Provider:

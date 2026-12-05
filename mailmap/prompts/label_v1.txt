@@ -8,8 +8,6 @@ only when its description fits the reason the email was sent. Use Junk for spam,
 phishing or scams.
 
 Give a one-sentence reason.
-Respond with only a JSON object:
-{{"label": "ChoiceName", "reason": "one sentence"}}
 
 From: {from_addr}
 To: {to}

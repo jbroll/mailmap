@@ -1,4 +1,5 @@
-# Drafted 2026-12-04 from a header survey of 6,455 messages in the old folders.
+# From a 2026-12-04 header survey of 6,455 messages in the old folders: one rule per
+# sender with 15 or more messages. The model sorts smaller senders.
 # kind value target. list_id first, then exact from, then the longest matching domain.
 # Personal mail domains (gmail, yahoo, verizon, aol, outlook, roadrunner) and the co-op
 # domains have no domain rule: rules run before the correspondent stage.
@@ -10,69 +11,36 @@ list_id twilightart.googlegroups.com Personal.TwilightPark
 
 # GitHub and dev services
 domain github.com RKRoll.GitHub
-domain gitguardian.com RKRoll.GitHub
 domain npmjs.com RKRoll.Infra
 domain digitalocean.com RKRoll.Infra
 domain vultr.com RKRoll.Infra
 domain vps.net RKRoll.Infra
-domain dondominio.com RKRoll.Infra
-domain godaddy.com RKRoll.Infra
-domain twilio.com RKRoll.Infra
-from cloudplatform-noreply@google.com RKRoll.Infra
-domain referrals.digitalocean.com Bulk.Promotions
-domain info.digitalocean.com Bulk.Promotions
 
 # Co-op
 from eatlocal@electriccityfood.coop ECCG.Newsletters
 domain 8463169.mailchimpapp.com ECCG.Newsletters
-domain columinate.coop ECCG.Newsletters
 
 # Accounts
 domain accounts.google.com Accounts.Security
 from noreply-accounts@google.com Accounts.Security
-domain accountprotection.microsoft.com Accounts.Security
-from location-history-noreply@google.com Accounts.Services
 domain mail.anthropic.com Accounts.Services
 domain email.claude.com Accounts.Services
-domain email.openai.com Accounts.Services
-domain firefox.com Accounts.Services
-domain purelymail.com Accounts.Services
 
 # Money
 domain mail.schwab.com Money.BankBills
 domain schwab.com Money.BankBills
 domain wellsfargo.com Money.BankBills
 domain proxyvote.com Money.BankBills
-domain venmo.com Money.BankBills
-domain notification.intuit.com Money.BankBills
-domain ssa.gov Money.BankBills
 domain williamslumber.com Money.ReceiptsOrders
 domain notice.aliexpress.com Money.ReceiptsOrders
-domain aliexpress.com Money.ReceiptsOrders
 from payments-noreply@google.com Money.ReceiptsOrders
 domain actblue.com Money.ReceiptsOrders
-domain ebay.com Money.ReceiptsOrders
 domain uniuni.com Money.ReceiptsOrders
-domain fedex.com Money.ReceiptsOrders
-domain dhl.com Money.ReceiptsOrders
-domain uhaul.com Money.ReceiptsOrders
-domain barkerdoor.com Money.ReceiptsOrders
-domain ncd.io Money.ReceiptsOrders
 
 # Health
 domain laheyhealth.org Personal.Healthcare
-domain nextgen.com Personal.Healthcare
-domain partners.org Personal.Healthcare
-domain bilh.org Personal.Healthcare
 domain mvphealthcare.com Personal.Healthcare
 domain instamed.com Personal.Healthcare
-domain e.smilereminder.com Personal.Healthcare
-domain alerts.cvs.com Personal.Healthcare
-domain healthcare.gov Personal.Healthcare
-
-# Travel and career
-domain ba.com Personal.Travel
-domain linkedin.com Personal.Career
 
 # Civic
 domain schenectadyfoundation.org Civic.ChangeMakers
@@ -82,27 +50,16 @@ domain wellnessliving.com Bulk.Events
 domain mindbodyonline.com Bulk.Events
 domain armorystudiosny.com Bulk.Events
 domain proctors.org Bulk.Events
-domain meetup.com Bulk.Events
-domain nyfolklore.org Bulk.Events
 domain substack.com Bulk.Newsletters
 list_id 86903b65c84293425f40fa9a5.144521.list-id.mcsv.net Bulk.Newsletters
 domain sparkfun.discoursemail.com Bulk.Newsletters
 domain mailman.bloomerang-mail.com Bulk.Newsletters
 domain openstreetmap.us Bulk.Newsletters
-list_id tcl-core.lists.sourceforge.net Bulk.Newsletters
 domain facebookmail.com Bulk.Social
-domain mail.instagram.com Bulk.Social
 domain email.meta.com Bulk.Social
 domain info.aliexpress.com Bulk.Promotions
 domain retirementstartstoday.com Bulk.Promotions
 domain sparkfun.com Bulk.Promotions
 domain shop.zennioptical.com Bulk.Promotions
-domain mail.zennioptical.com Bulk.Promotions
-domain insideapple.apple.com Bulk.Promotions
-domain dfrobot.com Bulk.Promotions
-domain joolca.com Bulk.Promotions
 domain casavisco.com Bulk.Promotions
-domain shepherdcny.com Bulk.Promotions
 domain dnb.com Bulk.Promotions
-domain e.abdulformichigan.com Bulk.Promotions
-domain blakegendebienforcongress.com Bulk.Promotions

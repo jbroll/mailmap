@@ -20,12 +20,18 @@ from .refile import _exit
 
 BODY_LIMIT = 3000
 JUNK_DESCRIPTION = "spam, phishing or scams"
-_SCHEMA = {
-    "type": "object",
-    "properties": {"label": {"type": "string"}, "reason": {"type": "string"}},
-    "required": ["label", "reason"],
-    "additionalProperties": False,
-}
+
+
+def _schema(names: list[str]) -> dict[str, object]:
+    return {
+        "type": "object",
+        "properties": {
+            "label": {"type": "string", "enum": names},
+            "reason": {"type": "string"},
+        },
+        "required": ["label", "reason"],
+        "additionalProperties": False,
+    }
 
 
 def _write(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:
@@ -54,6 +60,7 @@ async def label_cmd(
         fields.insert(fields.index("label") + 1, "reason")
     choices = {**ctx.tree.descriptions, "INBOX": INBOX_DESCRIPTION, JUNK: JUNK_DESCRIPTION}
     choices_text = "\n".join(f"- {name}: {desc}" for name, desc in choices.items())
+    schema = _schema(list(choices))
 
     counts = {"labeled": 0, "skipped": 0, "missing": 0, "failed": 0}
     client = ImapClient(config.imap)
@@ -83,7 +90,7 @@ async def label_cmd(
                 body=clean_email_content(message.get("body") or "", max_length=BODY_LIMIT),
             )
             try:
-                data = await provider.ask(prompt, _SCHEMA, effort="medium", max_tokens=4096)
+                data = await provider.ask(prompt, schema, effort="medium", max_tokens=4096)
             except ModelError:
                 counts["failed"] += 1
                 continue
