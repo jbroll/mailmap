@@ -1,8 +1,8 @@
-"""Model-stage providers: one shared prompt, Ollama and Anthropic backends."""
+"""Model-stage providers: one shared prompt; Ollama, Anthropic and OpenCode backends."""
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import anthropic
@@ -96,9 +96,15 @@ class OllamaProvider:
 
 
 class AnthropicProvider:
-    def __init__(self, cfg: ModelConfig, client: anthropic.AsyncAnthropic | None = None):
+    def __init__(
+        self,
+        cfg: ModelConfig,
+        client: anthropic.AsyncAnthropic | None = None,
+        model: str | None = None,
+    ):
         self.cfg = cfg
         self.client = client
+        self.model = model or cfg.anthropic_model
 
     async def classify(
         self, inp: ModelInput, descriptions: dict[str, str]
@@ -110,7 +116,7 @@ class AnthropicProvider:
             client = self.client = anthropic.AsyncAnthropic()
         try:
             msg = await client.messages.create(
-                model=self.cfg.anthropic_model,
+                model=self.model,
                 max_tokens=256,
                 output_config={
                     "effort": "low",
@@ -128,6 +134,63 @@ class AnthropicProvider:
         except json.JSONDecodeError:
             data = None
         return _result(data, descriptions)
+
+
+class OpenCodeProvider:
+    def __init__(self, base_url: str, model: str, client: httpx.AsyncClient | None = None):
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.client = client
+
+    async def classify(
+        self, inp: ModelInput, descriptions: dict[str, str]
+    ) -> ClassificationResult:
+        key = os.environ.get("OPENCODE_API_KEY")
+        if not key:
+            raise ModelError("OPENCODE_API_KEY is not set")
+        body = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": render_prompt(inp, descriptions)}],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "classification", "schema": _SCHEMA, "strict": True},
+            },
+            "reasoning_effort": "low",
+            "max_tokens": 256,
+        }
+        client = self.client or httpx.AsyncClient(timeout=60)
+        try:
+            resp = await client.post(
+                f"{self.base_url}/chat/completions",
+                json=body,
+                headers={"Authorization": f"Bearer {key}"},
+            )
+            resp.raise_for_status()
+            text = resp.json()["choices"][0]["message"]["content"] or ""
+        except (httpx.HTTPError, ValueError, LookupError, TypeError) as e:
+            status = getattr(getattr(e, "response", None), "status_code", "")
+            raise ModelError(f"opencode request failed: {type(e).__name__} {status} {e}") from e
+        finally:
+            if self.client is None:
+                await client.aclose()
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            data = None
+        return _result(data, descriptions)
+
+
+def provider_from_spec(spec: str, config: Config) -> Provider:
+    name, sep, model = spec.partition(":")
+    if sep:
+        match name:
+            case "ollama":
+                return OllamaProvider(replace(config.ollama, model=model))
+            case "anthropic":
+                return AnthropicProvider(config.model, model=model)
+            case "opencode":
+                return OpenCodeProvider(config.model.opencode_base_url, model)
+    raise ValueError(f"unknown model spec: {spec}")
 
 
 def make_provider(config: Config) -> Provider:

@@ -1,5 +1,6 @@
 """Tests for model providers."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -16,9 +17,11 @@ from mailmap.providers import (
     ModelError,
     ModelInput,
     OllamaProvider,
+    OpenCodeProvider,
     build_input,
     make_provider,
     normalize_choice,
+    provider_from_spec,
     render_prompt,
 )
 
@@ -142,3 +145,82 @@ async def test_ollama_http_error_raises():
     gen = AsyncMock(side_effect=httpx.ConnectError("down"))
     with patch.object(OllamaClient, "_generate", gen), pytest.raises(ModelError):
         await OllamaProvider(OllamaConfig()).classify(INP, DESC)
+
+
+def test_spec_ollama_splits_on_first_colon():
+    p = provider_from_spec("ollama:qwen3:14b", Config(imap=ImapConfig(host="h")))
+    assert isinstance(p, OllamaProvider)
+    assert p.cfg.model == "qwen3:14b"
+
+
+def test_spec_anthropic_sets_model():
+    p = provider_from_spec("anthropic:claude-opus-5-5", Config(imap=ImapConfig(host="h")))
+    assert isinstance(p, AnthropicProvider)
+    assert p.model == "claude-opus-5-5"
+
+
+def test_spec_opencode_uses_config_base_url():
+    cfg = Config(imap=ImapConfig(host="h"), model=ModelConfig(opencode_base_url="http://x/v1"))
+    p = provider_from_spec("opencode:deepseek-v4.1-flash", cfg)
+    assert isinstance(p, OpenCodeProvider)
+    assert (p.base_url, p.model) == ("http://x/v1", "deepseek-v4.1-flash")
+
+
+@pytest.mark.parametrize("spec", ["haiku", "x:y"])
+def test_spec_bad_raises_naming_spec(spec):
+    with pytest.raises(ValueError, match=spec):
+        provider_from_spec(spec, Config(imap=ImapConfig(host="h")))
+
+
+def opencode(handler) -> OpenCodeProvider:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return OpenCodeProvider("http://oc/v1", "m1", client=client)
+
+
+def reply(content: str):
+    return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+
+async def test_opencode_request_and_parse(monkeypatch):
+    monkeypatch.setenv("OPENCODE_API_KEY", "k")
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers["authorization"]
+        seen["body"] = json.loads(request.content)
+        return reply('{"predicted_folder": "Bulk.Events", "confidence": 0.9}')
+
+    r = await opencode(handler).classify(INP, DESC)
+    assert (r.predicted_folder, r.confidence) == ("Bulk.Events", 0.9)
+    assert seen["url"] == "http://oc/v1/chat/completions"
+    assert seen["auth"] == "Bearer k"
+    body = seen["body"]
+    assert set(body) == {"model", "messages", "response_format", "reasoning_effort", "max_tokens"}
+    assert body["model"] == "m1"
+    assert body["reasoning_effort"] == "low"
+    assert body["max_tokens"] == 256
+    assert body["messages"] == [{"role": "user", "content": render_prompt(INP, DESC)}]
+    assert body["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "classification", "schema": _SCHEMA, "strict": True},
+    }
+
+
+async def test_opencode_missing_key_raises(monkeypatch):
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    with pytest.raises(ModelError, match="OPENCODE_API_KEY"):
+        await opencode(lambda r: reply("{}")).classify(INP, DESC)
+
+
+async def test_opencode_http_error_raises(monkeypatch):
+    monkeypatch.setenv("OPENCODE_API_KEY", "k")
+    with pytest.raises(ModelError, match="500"):
+        await opencode(lambda r: httpx.Response(500)).classify(INP, DESC)
+
+
+@pytest.mark.parametrize("content", ["I think it is Events.", ""])
+async def test_opencode_non_json_content_gives_empty(monkeypatch, content):
+    monkeypatch.setenv("OPENCODE_API_KEY", "k")
+    r = await opencode(lambda r: reply(content)).classify(INP, DESC)
+    assert r.predicted_folder == ""

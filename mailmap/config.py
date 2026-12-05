@@ -172,6 +172,7 @@ class SortingConfig:
 class ModelConfig:
     provider: str = "ollama"
     anthropic_model: str = "claude-haiku-5-5"
+    opencode_base_url: str = "https://opencode.ai/zen/go/v1"
     min_confidence: float = 0.5
 
 
