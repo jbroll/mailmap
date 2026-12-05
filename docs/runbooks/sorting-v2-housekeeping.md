@@ -6,8 +6,7 @@ These are the one-time steps that move the mailbox to the sorting v2 folder tree
 
 1. Create a key in the Anthropic Console for mailmap.
 2. Store it as `pass` entry `passwords/anthropic/mailmap-k1`.
-3. Add `ANTHROPIC_API_KEY=<value>` to `.env.production`. deploy.sh installs that file as `/etc/mailmap.env` on `gpu`.
-4. For runs from a laptop checkout, put the same line in `secrets.env` at the repo root.
+3. Add `ANTHROPIC_API_KEY=<value>` to `secrets.env` at the repo root, next to the IMAP credentials. deploy.sh installs that file as `/etc/mailmap.env` on `gpu`; local runs load it too.
 
 Check: `systemctl show mailmap -p Environment` on `gpu` does not show the key. The daemon log shows no `ANTHROPIC_API_KEY` error once `provider = "anthropic"`.
 
@@ -96,4 +95,5 @@ Delete each old folder once `mailmap emails --folder X` shows it empty.
 
 | Date | Step | Values and results |
 |---|---|---|
-| 2026-12-04 | 1.2, 1.4 | Key stored at `passwords/anthropic/mailmap-k1`; `ANTHROPIC_API_KEY` in local `secrets.env`. Not yet in `.env.production`. |
+| 2026-12-04 | 1.2 | Key stored at `passwords/anthropic/mailmap-k1`. |
+| 2026-12-04 | 1.3 | `.env.production` merged into `secrets.env` (IMAP username and password) and deleted. `ANTHROPIC_API_KEY` not yet added. |

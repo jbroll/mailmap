@@ -1,6 +1,6 @@
 # Project specific
 config.toml
-.env.production
+secrets.env
 *.db
 mailmap.db
 *.xpi
