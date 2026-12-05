@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import sys
+import time
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
@@ -13,7 +14,7 @@ from ..database import Database
 from ..headers import parse_headers
 from ..imap_client import ImapClient
 from ..pipeline import KEEP, build_context, decide
-from ..providers import ModelError, build_input
+from ..providers import ModelError, build_input, provider_from_spec
 from ..rules import RulesError
 from .refile import _exit
 
@@ -43,6 +44,12 @@ def _fraction(num: int, den: int) -> str:
     return f"{num / den:.2f}" if den else "-"
 
 
+def _cov_acc(subset: list[tuple[str, dict[str, str | None]]], stage: str) -> tuple[str, str]:
+    answered = [(lb, a[stage]) for lb, a in subset if a[stage] is not None]
+    right = sum(1 for lb, ans in answered if lb == ans)
+    return _fraction(len(answered), len(subset)), _fraction(right, len(answered))
+
+
 def _table(scored: list[tuple[str, dict[str, str | None]]]) -> str:
     lines = ["| stage | label | rows | coverage | accuracy |", "|---|---|---|---|---|"]
     labels = sorted({label for label, _ in scored})
@@ -50,20 +57,24 @@ def _table(scored: list[tuple[str, dict[str, str | None]]]) -> str:
         for name, subset in [("all", scored)] + [
             (lb, [r for r in scored if r[0] == lb]) for lb in labels
         ]:
-            answered = [(lb, a[stage]) for lb, a in subset if a[stage] is not None]
-            right = sum(1 for lb, ans in answered if lb == ans)
-            lines.append(
-                f"| {stage} | {name} | {len(subset)} | {_fraction(len(answered), len(subset))} "
-                f"| {_fraction(right, len(answered))} |"
-            )
+            coverage, accuracy = _cov_acc(subset, stage)
+            lines.append(f"| {stage} | {name} | {len(subset)} | {coverage} | {accuracy} |")
     return "\n".join(lines)
 
 
-async def eval_cmd(config: Config, db: Database, key: Path, provider: str | None = None) -> None:
-    if provider:
-        config = replace(config, model=replace(config.model, provider=provider))
+async def eval_cmd(
+    config: Config,
+    db: Database,
+    key: Path,
+    models: list[str] | None = None,
+    disagreements: Path | None = None,
+) -> None:
     try:
         ctx = build_context(config, db)
+        providers = (
+            {spec: provider_from_spec(spec, config) for spec in models}
+            if models else {config.model.provider: ctx.provider}
+        )
     except (RulesError, ValueError) as e:
         raise _exit(str(e)) from e
 
@@ -75,10 +86,8 @@ async def eval_cmd(config: Config, db: Database, key: Path, provider: str | None
     for r in rows:
         db.upsert_label(r["message_id"], r["label"].strip())
 
-    scored: list[tuple[str, dict[str, str | None]]] = []
+    fetched = []
     missing: list[str] = []
-    junk_filed = 0
-    model_errors: list[str] = []
     client = ImapClient(config.imap)
     client.connect()
     try:
@@ -90,25 +99,68 @@ async def eval_cmd(config: Config, db: Database, key: Path, provider: str | None
             if not message or not raw:
                 missing.append(r["message_id"])
                 continue
-            answers = await _score_row(
-                ctx, parse_headers(raw), message.get("subject", ""), message.get("body", ""),
-                model_errors,
-            )
+            fetched.append((r, parse_headers(raw), message.get("subject", ""),
+                            message.get("body", "")))
+    finally:
+        client.disconnect()
+
+    summary = ["| model | rows | model coverage | model accuracy | pipeline accuracy | sec/msg | errors |",
+               "|---|---|---|---|---|---|---|"]
+    answers_by_spec: dict[str, list[str | None]] = {}
+    for spec, provider in providers.items():
+        model_ctx = replace(ctx, provider=provider)
+        scored: list[tuple[str, dict[str, str | None]]] = []
+        junk_filed = 0
+        model_errors: list[str] = []
+        model_answers: list[str | None] = []
+        seconds = 0.0
+        for r, h, subject, body in fetched:
+            start = time.perf_counter()
+            answers = await _score_row(model_ctx, h, subject, body, model_errors)
+            seconds += time.perf_counter() - start
             label = r["label"].strip()
             if label == JUNK:
                 junk_filed += answers["pipeline"] not in (None, KEEP)
             else:
                 scored.append((label, answers))
-    finally:
-        client.disconnect()
+                model_answers.append(answers["model"])
+        answers_by_spec[spec] = model_answers
 
-    print(_table(scored))
-    print(f"\nJunk rows the pipeline would file: {junk_filed}")
-    if model_errors:
-        print(f"Model errors: {len(model_errors)} (first: {model_errors[0]})")
+        print(f"## {spec}\n")
+        print(_table(scored))
+        print(f"\nJunk rows the pipeline would file: {junk_filed}")
+        if model_errors:
+            print(f"Model errors: {len(model_errors)} (first: {model_errors[0]})")
+        print()
+        coverage, accuracy = _cov_acc(scored, "model")
+        sec = f"{seconds / len(fetched):.2f}" if fetched else "-"
+        summary.append(f"| {spec} | {len(scored)} | {coverage} | {accuracy} "
+                       f"| {_cov_acc(scored, 'pipeline')[1]} | {sec} | {len(model_errors)} |")
+
+    print("## Summary\n")
+    print("\n".join(summary))
     if invalid:
         print("Invalid labels (skipped): " + ", ".join(
             f"{r['message_id']} ({r['label'].strip()})" for r in invalid))
     if missing:
         print("Missing messages (skipped): " + ", ".join(missing))
+    if disagreements:
+        _write_disagreements(disagreements, fetched, answers_by_spec)
     sys.stdout.flush()
+
+
+def _write_disagreements(path: Path, fetched, answers_by_spec: dict[str, list[str | None]]) -> None:
+    key_rows = [r for r, *_ in fetched if r["label"].strip() != JUNK]
+    columns = ["message_id", "folder", "from", "subject", "label", "reason", *answers_by_spec]
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, columns)
+        writer.writeheader()
+        for i, r in enumerate(key_rows):
+            answers = {spec: a[i] for spec, a in answers_by_spec.items()}
+            label = r["label"].strip()
+            if any(a is not None and a != label for a in answers.values()):
+                writer.writerow({
+                    **{c: r.get(c, "") for c in columns[:6]},
+                    "label": label,
+                    **{spec: a or "" for spec, a in answers.items()},
+                })

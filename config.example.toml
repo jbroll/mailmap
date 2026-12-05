@@ -59,6 +59,7 @@ refile_keep_days = 30
 [model]
 provider = "ollama"          # or "anthropic" (key in ANTHROPIC_API_KEY)
 anthropic_model = "claude-haiku-5-5"
+opencode_base_url = "https://opencode.ai/zen/go/v1"   # for eval --model opencode:<model>
 min_confidence = 0.5
 
 # Old folder -> leaf, or "classify" to run the full pipeline.

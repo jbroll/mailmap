@@ -282,7 +282,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_args(eval_parser)
     eval_parser.add_argument("--key", type=Path, required=True, help="Labeled CSV from sample")
     eval_parser.add_argument(
-        "--provider", choices=["ollama", "anthropic"], help="Model provider for this run"
+        "--model", action="append", dest="models", metavar="SPEC",
+        help="Model spec provider:model; repeat to compare models (default: [model] provider)",
+    )
+    eval_parser.add_argument(
+        "--disagreements", type=Path, help="CSV of rows where a model disagrees with the label"
     )
 
     label_parser = subparsers.add_parser("label", help="Fill the empty labels of a key with a model")
@@ -560,7 +564,7 @@ def _run_command(args, config: Config, db: Database) -> None:
         print(f"Wrote {n} messages to {args.out}")
     elif args.command == "eval":
         with db:
-            asyncio.run(eval_cmd(config, db, args.key, args.provider))
+            asyncio.run(eval_cmd(config, db, args.key, args.models, args.disagreements))
     elif args.command == "label":
         with db:
             counts = asyncio.run(label_cmd(config, db, args.key, args.model))

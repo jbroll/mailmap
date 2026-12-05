@@ -38,7 +38,8 @@ mailmap/
 │   ├── refile.py       # refile: run decide over an old folder, UID MOVE
 │   ├── correspondents.py # correspondents: scan Sent into the table
 │   ├── sample.py       # sample: stratified CSV answer key
-│   ├── evaluate.py     # eval: per-stage coverage and accuracy vs labels
+│   ├── evaluate.py     # eval: per-stage coverage and accuracy per model, disagreements CSV
+│   ├── label.py        # label: fill key labels with a model
 │   ├── classify.py     # Bulk classification
 │   ├── embed.py        # Embedding bootstrap and centroid rebuild
 │   ├── learn.py        # Learn categories from Thunderbird
@@ -64,7 +65,7 @@ mailmap/
 ├── headers.py          # BODY.PEEK[HEADER] fetch, From/To/Cc/List-Id/Authentication-Results
 ├── rules.py            # rules file parsing and matching
 ├── tree.py             # leaves and areas from categories.txt, enabled checks
-├── providers.py        # model providers: Ollama and Anthropic, shared prompt
+├── providers.py        # model providers: Ollama, Anthropic and OpenCode; `classify`, `ask`, `provider_from_spec`
 ├── decision_log.py     # decisions.jsonl lines
 ├── folders.py          # hierarchy delimiter, ensure_folder (create + subscribe)
 ├── correspondents.py   # Sent scan, correspondents table

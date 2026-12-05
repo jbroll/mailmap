@@ -186,8 +186,17 @@ mailmap daemon --process-existing   # Classify existing unclassified emails firs
 mailmap refile --folder OLD [--dry-run] [--limit N] [--rate-limit SECS]  # Run the pipeline over an old folder and move the results
 mailmap correspondents              # Rebuild the correspondent list from the Sent folder
 mailmap sample --total N --out key.csv   # Stratified sample as a CSV to label by hand
-mailmap eval --key key.csv [--provider ollama|anthropic]   # Per-stage coverage and accuracy against the labels
+mailmap label --key key.csv [--model anthropic:claude-opus-5-5]   # Fill empty labels with a model; resumes where it stopped
+mailmap eval --key key.csv [--model SPEC ...] [--disagreements out.csv]   # Per-stage coverage and accuracy per model, plus a summary
 ```
+
+A model spec is `provider:model`, split on the first `:`. Providers are `anthropic` (`ANTHROPIC_API_KEY`), `ollama` (`[ollama] base_url`) and `opencode` (`OPENCODE_API_KEY`, `[model] opencode_base_url`). Without `--model`, `eval` uses `[model] provider`.
+
+```bash
+mailmap eval --key key.csv --model anthropic:claude-haiku-5-5 --model ollama:qwen3:14b --disagreements disputes.csv
+```
+
+`--disagreements` writes the rows where any model's answer differs from the label, one column per model.
 
 `refile --folder INBOX` ignores `enabled` and moves correspondent mail older than `refile_keep_days` (30) out of INBOX into `ECCG.People` or `Personal.People`. Run it with `--dry-run` first.
 

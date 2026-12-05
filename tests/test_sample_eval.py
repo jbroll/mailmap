@@ -5,7 +5,7 @@ import pytest
 
 from mailmap.commands.evaluate import eval_cmd
 from mailmap.commands.sample import COLUMNS, sample_cmd, strata_sizes
-from mailmap.config import Config, DatabaseConfig, ImapConfig, ModelConfig, SortingConfig
+from mailmap.config import Config, DatabaseConfig, ImapConfig, SortingConfig
 from mailmap.database import Database
 from mailmap.imap_client import ImapClient
 from mailmap.pipeline import Context
@@ -141,12 +141,16 @@ def make_ctx(**kw):
     return base
 
 
-async def run_eval(tmp_path, db, labels, senders, ctx=None, missing=(), provider=None):
+async def run_eval(tmp_path, db, labels, senders, ctx=None, missing=(), models=None,
+                   disagreements=None, specs=None, client=None):
     key = write_key(tmp_path, labels)
+    client = client or fake_client(senders, missing)
     with patch("mailmap.commands.evaluate.build_context", return_value=ctx or make_ctx()) as bc, \
+         patch("mailmap.commands.evaluate.provider_from_spec",
+               side_effect=lambda spec, config: specs[spec]), \
          patch("mailmap.commands.evaluate.ImapClient",
-               return_value=fake_client(senders, missing)):
-        await eval_cmd(make_config(tmp_path), db, key, provider)
+               return_value=client):
+        await eval_cmd(make_config(tmp_path), db, key, models, disagreements)
     return bc
 
 
@@ -208,11 +212,40 @@ async def test_eval_junk_reported_separately(tmp_path, db, capsys):
     assert "| rule | all | 0 |" in out
 
 
-async def test_eval_provider_flag_overrides_config(tmp_path, db):
-    bc = await run_eval(tmp_path, db, [("1", "Bulk.Events")], {"1": "ev@x.org"},
-                        provider="anthropic")
-    assert bc.call_args.args[0].model.provider == "anthropic"
-    assert ModelConfig().provider == "ollama"
+async def test_eval_single_model_prints_heading_and_summary(tmp_path, db, capsys):
+    await run_eval(tmp_path, db, [("1", "Bulk.Promotions")], {"1": "o@y.org"})
+    out = capsys.readouterr().out
+    assert "## " in out and "## Summary" in out
+    assert "| model | rows | model coverage | model accuracy | pipeline accuracy | sec/msg | errors |" in out
+    assert "| model | all | 1 | 1.00 | 1.00 |" in out
+    assert "Junk rows the pipeline would file: 0" in out
+
+
+async def test_eval_two_models_tables_summary_and_one_fetch(tmp_path, db, capsys):
+    client = fake_client({"1": "o@y.org", "2": "o@y.org"})
+    specs = {"a:good": FakeProvider("Bulk.Promotions"), "b:bad": FakeProvider("Bulk.Events")}
+    await run_eval(tmp_path, db, [("1", "Bulk.Promotions"), ("2", "Bulk.Promotions")], {},
+                   models=["a:good", "b:bad"], specs=specs, client=client)
+    out = capsys.readouterr().out
+    assert "## a:good" in out and "## b:bad" in out
+    assert out.count("| stage | label | rows |") == 2
+    summary = out.split("## Summary")[1]
+    assert "| a:good | 2 | 1.00 | 1.00 | 1.00 |" in summary
+    assert "| b:bad | 2 | 1.00 | 0.00 | 0.00 |" in summary
+    assert client.fetch_email.call_count == 2
+
+
+async def test_eval_disagreements_csv(tmp_path, db):
+    out = tmp_path / "d.csv"
+    specs = {"a:x": FakeProvider("Bulk.Promotions"), "b:y": FakeProvider(error=True)}
+    await run_eval(tmp_path, db, [("1", "Bulk.Promotions"), ("2", "Bulk.Events")],
+                   {"1": "o@y.org", "2": "o@y.org"}, models=["a:x", "b:y"], specs=specs,
+                   disagreements=out)
+    with open(out, newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["message_id"] for r in rows] == ["2"]
+    assert rows[0]["a:x"] == "Bulk.Promotions" and rows[0]["b:y"] == ""
+    assert list(rows[0])[:6] == ["message_id", "folder", "from", "subject", "label", "reason"]
 
 
 async def test_eval_pipeline_answers_without_model_when_rule_matches(tmp_path, db, capsys):
@@ -221,3 +254,12 @@ async def test_eval_pipeline_answers_without_model_when_rule_matches(tmp_path, d
     out = capsys.readouterr().out
     assert "| pipeline | all | 1 | 1.00 | 1.00 |" in out
     assert "| model | all | 1 | 0.00 | - |" in out
+
+
+async def test_eval_bad_spec_exits_before_imap(tmp_path, db):
+    key = write_key(tmp_path, [("1", "Bulk.Events")])
+    with patch("mailmap.commands.evaluate.build_context", return_value=make_ctx()), \
+         patch("mailmap.commands.evaluate.provider_from_spec", side_effect=ValueError("bad spec")), \
+         patch("mailmap.commands.evaluate.ImapClient") as imap, pytest.raises(SystemExit):
+        await eval_cmd(make_config(tmp_path), db, key, ["haiku"])
+    imap.assert_not_called()

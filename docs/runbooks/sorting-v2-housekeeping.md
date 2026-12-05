@@ -49,18 +49,22 @@ Check: `mailmap correspondents` reports a count greater than 0. The daemon start
 
 ## 5. Answer key
 
-1. Run `mailmap sample --total 200 --out key.csv`.
-2. John fills the `label` column with a leaf name, `INBOX` or `Junk`.
+1. Run `mailmap sample --total 300 --out key.csv`.
+2. Run `mailmap label --key key.csv`. Opus 5.5 fills the `label` and `reason` columns, about $5. Re-run it after an interruption. It skips rows that already have a label.
 3. Store `key.csv` in `/var/lib/mailmap/`.
 
 ## 6. Eval and model choice
 
-1. Run `mailmap eval --key key.csv --provider ollama` and save the report.
-2. Run `mailmap eval --key key.csv --provider anthropic` and save the report.
-3. Set `[model] provider` to the provider with the higher model-stage accuracy.
+1. Run `mailmap eval --key key.csv --disagreements disputes.csv` once. John reads the rows in `disputes.csv`, whose `reason` column holds Opus's explanation, and corrects wrong labels in `key.csv` by hand.
+2. Run and save the report:
+   ```bash
+   mailmap eval --key key.csv --model anthropic:claude-haiku-5-5 --model opencode:deepseek-v4.1-flash --model ollama:qwen3:14b --model ollama:gemma4:12b --disagreements disputes.csv
+   ```
+   `opencode:` needs `OPENCODE_API_KEY` in `/etc/mailmap.env`.
+3. Set `[model] provider` to the provider of the model with the best accuracy and sec/msg in the summary table. `provider` accepts `ollama` or `anthropic`.
 4. Fix rules that the rule stage gets wrong, then run eval again.
 
-Check: rule-stage accuracy is at least 95%. Both reports are in the log. A `Model errors: N` line after the table means some model calls failed, and the model rows are incomplete.
+Check: rule-stage accuracy is at least 95%. The report with one stage table per model and the summary is in the log. A `Model errors: N` line after the table means some model calls failed, and the model rows are incomplete.
 
 ## 7. Dry-run week: review and enable
 
